@@ -43,9 +43,9 @@ impl App {
         self.sign_in_with(crate::login::Site::Google, ctx);
     }
 
-    /// The sign-in window where Windows has what it needs; else the cookie dialog.
+    /// The native sign-in window where supported; else the cookie dialog.
     fn sign_in_with(&mut self, site: crate::login::Site, ctx: &egui::Context) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if crate::login_window::available() {
             use crate::login::{Outcome, Site};
             let busy = match site {

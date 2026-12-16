@@ -160,7 +160,8 @@ pub fn set_addon(id: &str, on: bool) {
 /// Show the add-ons folder in the file manager.
 pub fn open_dir() {
     let dir = lock().dir.clone();
-    if let Err(e) = std::process::Command::new(if cfg!(windows) { "explorer" } else { "xdg-open" }).arg(dir).spawn() {
+    let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    if let Err(e) = std::process::Command::new(opener).arg(dir).spawn() {
         log::warn!("add-ons: couldn't open the folder: {e}");
     }
 }

@@ -736,7 +736,7 @@ pub(super) fn bar(app: &mut App, ui: &mut Ui) {
     widgets::menu_popup(&more).align(egui::RectAlign::TOP_END).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
         widgets::song_menu(ui, &track, liked, None, &mut app.actions);
         widgets::menu_divider(ui);
-        if widgets::menu_action(ui, Some(icon::PICTURE_IN_PICTURE), crate::tr!("ui-mini-shortcut")) {
+        if widgets::menu_action(ui, Some(icon::PICTURE_IN_PICTURE), if cfg!(target_os = "macos") { crate::tr!("ui-mini-shortcut-macos") } else { crate::tr!("ui-mini-shortcut") }) {
             app.actions.push(Action::Mini(true));
         }
     });

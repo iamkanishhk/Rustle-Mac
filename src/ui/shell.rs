@@ -424,7 +424,7 @@ pub fn sidebar(app: &mut App, ui: &mut Ui) {
         let mut resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
         // Clicking the page you're on reloads it; say so where that loads anything.
         if page == p && (matches!(page, Page::Home | Page::Explore) || (logged_in && matches!(page, Page::Library(_)))) {
-            resp = resp.on_hover_text(crate::tr!("nav-refresh-shortcut"));
+            resp = resp.on_hover_text(if cfg!(target_os = "macos") { crate::tr!("nav-refresh-shortcut-macos") } else { crate::tr!("nav-refresh-shortcut") });
         } else if collapsed && !item.rail_labels {
             resp = resp.on_hover_text(label);
         }
@@ -711,7 +711,7 @@ fn refresh_button(ui: &mut Ui) -> egui::Response {
     const SIZE: f32 = 18.0;
     let d = SIZE + 18.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
-    let resp = named(resp, crate::tr!("nav-refresh")).on_hover_text(crate::tr!("nav-refresh-shortcut")).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let resp = named(resp, crate::tr!("nav-refresh")).on_hover_text(if cfg!(target_os = "macos") { crate::tr!("nav-refresh-shortcut-macos") } else { crate::tr!("nav-refresh-shortcut") }).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
     if h > 0.0 {
         ui.painter().circle_filled(rect.center(), d / 2.0, theme::glass(0.10 * h));
@@ -925,7 +925,13 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) {
         let search_icon = if sl.accent_icon { app.accent_color() } else { theme::text_dim() };
         icon_at(ui, pos2(rect.left() + 22.0, rect.center().y), icon::SEARCH, 17.0, search_icon);
         let clearable = !app.search_text.is_empty();
-        let inner = Rect::from_min_max(pos2(rect.left() + 42.0, rect.top() + 4.0), pos2(rect.right() - if clearable { 78.0 } else { 46.0 }, rect.bottom() - 4.0));
+        let voice_on = crate::voice::SUPPORTED;
+        let pad_right = match (voice_on, clearable) {
+            (true, true) => 78.0,
+            (true, false) | (false, true) => 46.0,
+            (false, false) => 14.0,
+        };
+        let inner = Rect::from_min_max(pos2(rect.left() + 42.0, rect.top() + 4.0), pos2(rect.right() - pad_right, rect.bottom() - 4.0));
         // Up and Down walk the suggestions (past either end back to what was typed). Taken
         // before the box sees them, where they'd move the caret. Only bare arrows (Shift
         // selects text), and only suggestions for what's typed now, not ones still being replaced.
@@ -974,28 +980,31 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) {
             app.suggest_due = Some(ui.input(|i| i.time));
         }
         // Voice search, at the box's end: in the accent while it listens, and a click stops it.
-        let busy = app.voice.is_some();
-        let b = Rect::from_center_size(pos2(rect.right() - 25.0, rect.center().y), Vec2::splat(30.0));
-        let name = if busy { crate::tr!("nav-voice-stop") } else { crate::tr!("nav-voice-search") };
-        let resp = named(ui.interact(b, ui.scope_id().with("search-voice"), Sense::click()), name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand);
-        let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
-        if busy {
-            ui.painter().circle_filled(b.center(), 15.0, theme::with_alpha(app.accent_color(), 0.18));
-        } else if h > 0.0 {
-            ui.painter().circle_filled(b.center(), 15.0, theme::glass(0.10 * h));
-        }
-        let fg = if busy { app.accent_color() } else { theme::lerp_color(theme::text_dim(), theme::text(), h) };
-        microphone(ui.painter(), b.center(), fg);
-        if resp.clicked() {
-            // What's typed goes, so "Listening" shows in the box.
-            if !busy {
-                app.search_text.clear();
-                app.suggestions = Default::default();
+        if voice_on {
+            let busy = app.voice.is_some();
+            let b = Rect::from_center_size(pos2(rect.right() - 25.0, rect.center().y), Vec2::splat(30.0));
+            let name = if busy { crate::tr!("nav-voice-stop") } else { crate::tr!("nav-voice-search") };
+            let resp = named(ui.interact(b, ui.scope_id().with("search-voice"), Sense::click()), name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
+            if busy {
+                ui.painter().circle_filled(b.center(), 15.0, theme::with_alpha(app.accent_color(), 0.18));
+            } else if h > 0.0 {
+                ui.painter().circle_filled(b.center(), 15.0, theme::glass(0.10 * h));
             }
-            app.voice_search(ui.ctx());
+            let fg = if busy { app.accent_color() } else { theme::lerp_color(theme::text_dim(), theme::text(), h) };
+            microphone(ui.painter(), b.center(), fg);
+            if resp.clicked() {
+                // What's typed goes, so "Listening" shows in the box.
+                if !busy {
+                    app.search_text.clear();
+                    app.suggestions = Default::default();
+                }
+                app.voice_search(ui.ctx());
+            }
         }
         if clearable {
-            let x = Rect::from_center_size(pos2(rect.right() - 57.0, rect.center().y), Vec2::splat(30.0));
+            let clear_x = rect.right() - if voice_on { 57.0 } else { 25.0 };
+            let x = Rect::from_center_size(pos2(clear_x, rect.center().y), Vec2::splat(30.0));
             let resp = named(ui.interact(x, ui.scope_id().with("search-clear"), Sense::click()), crate::tr!("nav-clear-search")).on_hover_cursor(egui::CursorIcon::PointingHand);
             let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
             if h > 0.0 {
@@ -1927,7 +1936,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64) {
     if right_btn(ui, if app.np_open { icon::CHEVRON_DOWN } else { icon::CHEVRON_UP }, crate::tr!("ui-now-playing"), app.np_open).clicked() {
         app.actions.push(Action::OpenNowPlaying(!app.np_open));
     }
-    if right_btn(ui, icon::PICTURE_IN_PICTURE, crate::tr!("ui-mini-shortcut"), false).clicked() {
+    if right_btn(ui, icon::PICTURE_IN_PICTURE, if cfg!(target_os = "macos") { crate::tr!("ui-mini-shortcut-macos") } else { crate::tr!("ui-mini-shortcut") }, false).clicked() {
         app.actions.push(Action::Mini(true));
     }
     if right_btn(ui, icon::LIST_MUSIC, crate::tr!("ui-queue"), app.queue_shown()).clicked() {
@@ -2316,7 +2325,7 @@ pub fn toast(app: &mut App, ctx: &egui::Context, now: f64) {
                             ui.add_space(10.0);
                             let text = ui.painter().layout_no_wrap(crate::tr!("ui-undo").to_owned(), theme::semibold(14.0), color);
                             let (r, resp) = ui.allocate_exact_size(text.size(), Sense::click());
-                            let resp = named(resp, crate::tr!("ui-undo")).on_hover_text(crate::tr!("ui-undo-shortcut")).on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let resp = named(resp, crate::tr!("ui-undo")).on_hover_text(if cfg!(target_os = "macos") { crate::tr!("ui-undo-shortcut-macos") } else { crate::tr!("ui-undo-shortcut") }).on_hover_cursor(egui::CursorIcon::PointingHand);
                             if resp.hovered() {
                                 ui.painter().hline(r.x_range(), r.bottom(), egui::Stroke::new(1.0, color));
                             }

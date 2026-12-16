@@ -198,11 +198,16 @@ fn entries(app: &App) -> Vec<Entry> {
         add(Group::Playlists, Command::Open(c.target.clone()), &c.title, "", icon::LIST_MUSIC);
     }
     let act = |a| Command::Act(a);
+    let (next_key, prev_key, mini_key) = if cfg!(target_os = "macos") {
+        ("⌘ + →", "⌘ + ←", "⌘ + M")
+    } else {
+        ("Ctrl + →", "Ctrl + ←", "Ctrl + M")
+    };
     if song {
         let playing = app.playing();
         add(Group::Actions, act(Act::TogglePlay), if playing { crate::tr!("ui-pause") } else { crate::tr!("ui-play") }, crate::tr!("settings-space"), if playing { icon::PAUSE } else { icon::PLAY });
-        add(Group::Actions, act(Act::Next), crate::tr!("player-next-song"), "Ctrl + →", icon::SKIP_FORWARD);
-        add(Group::Actions, act(Act::Prev), crate::tr!("player-previous-song"), "Ctrl + ←", icon::SKIP_BACK);
+        add(Group::Actions, act(Act::Next), crate::tr!("player-next-song"), next_key, icon::SKIP_FORWARD);
+        add(Group::Actions, act(Act::Prev), crate::tr!("player-previous-song"), prev_key, icon::SKIP_BACK);
         add(Group::Actions, act(Act::Shuffle), if app.queue.shuffled() { crate::tr!("player-shuffle-off") } else { crate::tr!("player-shuffle-on") }, "", icon::SHUFFLE);
         add(Group::Actions, act(Act::Like), if app.heard_liked() { crate::tr!("ui-unlike") } else { crate::tr!("ui-like-song") }, "", icon::HEART);
         add(Group::Actions, act(Act::Lyrics), crate::tr!("settings-lyrics-and-now-playing"), "L", icon::MIC_VOCAL);
@@ -217,7 +222,7 @@ fn entries(app: &App) -> Vec<Entry> {
     };
     add(Group::Actions, act(Act::Repeat), label, "", glyph);
     add(Group::Actions, act(Act::Queue), if app.queue_shown() { crate::tr!("player-hide-queue") } else { crate::tr!("player-show-queue") }, "", icon::LIST_MUSIC);
-    add(Group::Actions, act(Act::Mini), crate::tr!("settings-mini-player"), "Ctrl + M", icon::PICTURE_IN_PICTURE);
+    add(Group::Actions, act(Act::Mini), crate::tr!("settings-mini-player"), mini_key, icon::PICTURE_IN_PICTURE);
     let jam = match (app.jam.active(), app.jam.is_host()) {
         (false, _) => crate::tr!("jam-start"),
         (true, true) => crate::tr!("jam-end"),

@@ -248,7 +248,8 @@ fn mods_of(m: egui::Modifiers) -> Modifiers {
 }
 
 fn held_names(m: egui::Modifiers) -> String {
-    let names = [(m.ctrl, "Ctrl"), (m.alt, "Alt"), (m.shift, "Shift"), (m.mac_cmd, "Cmd")];
+    let alt = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+    let names = [(m.ctrl, "Ctrl"), (m.alt, alt), (m.shift, "Shift"), (m.mac_cmd, "Cmd")];
     names.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect::<Vec<_>>().join(" + ")
 }
 

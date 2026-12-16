@@ -576,7 +576,7 @@ fn to_image(yuv: &openh264::decoder::DecodedYUV, colors: Colors) -> egui::ColorI
 
 /// Whichever decodes this video: the graphics card where it can, else the processor.
 enum Decoding {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     Card {
         decoder: crate::hwvideo::Decoder,
         /// Samples taken in with nothing out: a decoder that never answers is given up on.
@@ -591,7 +591,7 @@ enum Decoding {
 }
 
 /// A card that has had this many samples and given nothing isn't going to.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const SILENT: u32 = 90;
 
 /// A picture out of the decoder: when it shows, and its pixels unless that's already past.
@@ -599,7 +599,7 @@ type Decoded = (f64, Option<egui::ColorImage>);
 
 impl Decoding {
     fn new(track: &Track, stream: &VideoStream) -> anyhow::Result<Self> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if std::env::var_os("YTM_SOFT_VIDEO").is_none() {
             match crate::hwvideo::Decoder::new(stream.width, stream.height) {
                 Ok(decoder) => {
@@ -623,7 +623,7 @@ impl Decoding {
     /// Start over, to go on from somewhere else.
     fn reset(&mut self, track: &Track) -> anyhow::Result<()> {
         match self {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             Self::Card { decoder, silent, fresh } => {
                 (*silent, *fresh) = (0, true);
                 if decoder.reset().is_err() {
@@ -639,7 +639,7 @@ impl Decoding {
     /// An error means the card gave up.
     fn decode(&mut self, data: &[u8], pts: f64, from: f64, track: &Track) -> anyhow::Result<Vec<Decoded>> {
         match self {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             Self::Card { decoder, silent, fresh } => {
                 let mut unit = if std::mem::take(fresh) { track.params.clone() } else { Vec::new() };
                 unit.extend_from_slice(&annex_b(data, track.nal_len));
@@ -659,7 +659,7 @@ impl Decoding {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn card_image(p: &crate::hwvideo::Picture, colors: Colors) -> egui::ColorImage {
     let m = colors.to_rgb();
     let matrix = yuvfast::Matrix { black: m.black, y: m.y, rv: m.rv, gu: m.gu, gv: m.gv, bu: m.bu };

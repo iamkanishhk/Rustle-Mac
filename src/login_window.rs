@@ -1,32 +1,12 @@
 //! "Sign in with Google" (and with Spotify): a small window on the service's own sign-in
-//! page in the WebView2 Windows already has. Once the flow lands on the service's site
-//! signed in, its session cookies go to the app and the window closes.
+//! page in the system web view (WebView2 on Windows, WebKit WKWebView on macOS). Once
+//! the flow lands on the service's site signed in, its session cookies go to the app and
+//! the window closes.
 //!
 //! The window runs in a child process (`rustle --login <dir>`), so everything the web
-//! view took goes back to Windows when it ends, and the app itself never loads it.
+//! view took goes back to the OS when it ends, and the app itself never loads it.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::mpsc;
-
-use webview2_com::Microsoft::Web::WebView2::Win32::{
-    CreateCoreWebView2EnvironmentWithOptions, GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2, ICoreWebView2_2, ICoreWebView2Controller, ICoreWebView2CookieList,
-    ICoreWebView2EnvironmentOptions,
-};
-use webview2_com::{
-    CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, GetCookiesCompletedHandler, NavigationCompletedEventHandler,
-    take_pwstr,
-};
-use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext};
-use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW, GetSystemMetrics, IDC_ARROW, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
-    SW_SHOW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
-};
-use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use crate::login::{Outcome, Site};
 
@@ -34,12 +14,9 @@ use crate::login::{Outcome, Site};
 pub const FLAG: &str = "--login";
 pub const SPOTIFY_FLAG: &str = "--login-spotify";
 
-/// Whether this PC has the WebView2 runtime.
+/// Whether this system has the built-in web view runtime.
 pub fn available() -> bool {
-    let mut version = PWSTR::null();
-    // SAFETY: an out pointer, whose string is ours to free (`take_pwstr`).
-    let ok = unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut version) }.is_ok();
-    ok && !version.is_null() && !take_pwstr(version).is_empty()
+    os::available()
 }
 
 fn start(site: Site) -> &'static str {
@@ -91,65 +68,99 @@ fn parse_answer(line: &str) -> Option<Outcome> {
 
 /// Entry point of the child process: run the window and report on stdout.
 pub fn child_main(site: Site, profile_dir: &Path) {
-    match run(site, profile_dir) {
+    match os::run(site, profile_dir) {
         Ok(Some(cookie)) => println!("cookie {cookie}"),
         Ok(None) => println!("cancelled"),
         Err(e) => println!("failed {}", e.to_string().replace('\n', " ")),
     }
 }
 
-thread_local! {
-    static CONTROLLER: RefCell<Option<ICoreWebView2Controller>> = const { RefCell::new(None) };
-}
+#[cfg(windows)]
+mod os {
+    use std::cell::RefCell;
+    use std::path::Path;
+    use std::rc::Rc;
+    use std::sync::mpsc;
 
-fn fill(window: HWND) {
-    CONTROLLER.with_borrow(|c| {
-        if let Some(c) = c {
-            let mut r = RECT::default();
-            // SAFETY: our own window and controller, on the thread that made both.
-            unsafe {
-                if GetClientRect(window, &mut r).is_ok() {
-                    let _ = c.SetBounds(r);
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        CreateCoreWebView2EnvironmentWithOptions, GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2, ICoreWebView2_2, ICoreWebView2Controller, ICoreWebView2CookieList,
+        ICoreWebView2EnvironmentOptions,
+    };
+    use webview2_com::{
+        CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, GetCookiesCompletedHandler,
+        NavigationCompletedEventHandler, take_pwstr,
+    };
+    use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW, GetSystemMetrics, IDC_ARROW, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
+        SW_SHOW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    };
+    use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
+
+    use super::{Site, start};
+
+    pub fn available() -> bool {
+        let mut version = PWSTR::null();
+        // SAFETY: an out pointer, whose string is ours to free (`take_pwstr`).
+        let ok = unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut version) }.is_ok();
+        ok && !version.is_null() && !take_pwstr(version).is_empty()
+    }
+
+    thread_local! {
+        static CONTROLLER: RefCell<Option<ICoreWebView2Controller>> = const { RefCell::new(None) };
+    }
+
+    fn fill(window: HWND) {
+        CONTROLLER.with_borrow(|c| {
+            if let Some(c) = c {
+                let mut r = RECT::default();
+                // SAFETY: our own window and controller, on the thread that made both.
+                unsafe {
+                    if GetClientRect(window, &mut r).is_ok() {
+                        let _ = c.SetBounds(r);
+                    }
                 }
             }
-        }
-    });
-}
-
-unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    match message {
-        WM_SIZE => fill(window),
-        WM_CLOSE => {
-            // SAFETY: ends this thread's message loop; the process exits after it.
-            unsafe { PostQuitMessage(0) };
-            return LRESULT(0);
-        }
-        _ => {}
+        });
     }
-    // SAFETY: passing the message on as it came.
-    unsafe { DefWindowProcW(window, message, wparam, lparam) }
-}
 
-/// The session in `list`: for Google the `Cookie` header value, for Spotify `sp_dc`'s.
-/// `None` while signed out.
-fn session(site: Site, list: &ICoreWebView2CookieList) -> windows::core::Result<Option<String>> {
-    let mut count = 0;
-    let mut pairs = Vec::new();
-    // SAFETY: indices below the count, and strings that are ours to free.
-    unsafe {
-        list.Count(&mut count)?;
-        for i in 0..count {
-            let cookie = list.GetValueAtIndex(i)?;
-            let (mut name, mut value) = (PWSTR::null(), PWSTR::null());
-            cookie.Name(&mut name)?;
-            cookie.Value(&mut value)?;
-            pairs.push(format!("{}={}", take_pwstr(name), take_pwstr(value)));
+    unsafe extern "system" fn procedure(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        match message {
+            WM_SIZE => fill(window),
+            WM_CLOSE => {
+                // SAFETY: ends this thread's message loop; the process exits after it.
+                unsafe { PostQuitMessage(0) };
+                return LRESULT(0);
+            }
+            _ => {}
         }
+        // SAFETY: passing the message on as it came.
+        unsafe { DefWindowProcW(window, message, wparam, lparam) }
     }
-    Ok(crate::login::parse_pasted(site, &pairs.join("; ")))
-}
 
-fn run(site: Site, profile_dir: &Path) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    /// The session in `list`: for Google the `Cookie` header value, for Spotify `sp_dc`'s.
+    /// `None` while signed out.
+    fn session(site: Site, list: &ICoreWebView2CookieList) -> windows::core::Result<Option<String>> {
+        let mut count = 0;
+        let mut pairs = Vec::new();
+        // SAFETY: indices below the count, and strings that are ours to free.
+        unsafe {
+            list.Count(&mut count)?;
+            for i in 0..count {
+                let cookie = list.GetValueAtIndex(i)?;
+                let (mut name, mut value) = (PWSTR::null(), PWSTR::null());
+                cookie.Name(&mut name)?;
+                cookie.Value(&mut value)?;
+                pairs.push(format!("{}={}", take_pwstr(name), take_pwstr(value)));
+            }
+        }
+        Ok(crate::login::parse_pasted(site, &pairs.join("; ")))
+    }
+
+    pub fn run(site: Site, profile_dir: &Path) -> Result<Option<String>, Box<dyn std::error::Error>> {
     // SAFETY: standard Win32 set-up on this process's only thread.
     let window = unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -280,6 +291,234 @@ fn run(site: Site, profile_dir: &Path) -> Result<Option<String>, Box<dyn std::er
         }
     }
     Ok(found.take())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod os {
+    use std::ffi::c_void;
+    use std::path::Path;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    use objc2::rc::{Allocated, Retained};
+    use objc2::runtime::AnyObject;
+    use objc2::{MainThreadMarker, class, msg_send, sel};
+    use objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+
+    use super::{Site, start};
+
+    #[link(name = "WebKit", kind = "framework")]
+    unsafe extern "C" {}
+
+    #[repr(C)]
+    struct BlockDescriptor {
+        reserved: u64,
+        size: u64,
+    }
+
+    #[repr(C)]
+    struct CookieBlock {
+        isa: *const c_void,
+        flags: i32,
+        reserved: i32,
+        invoke: unsafe extern "C" fn(*mut c_void, *mut AnyObject),
+        descriptor: *const BlockDescriptor,
+    }
+
+    unsafe impl Sync for CookieBlock {}
+    unsafe impl Sync for BlockDescriptor {}
+
+    unsafe extern "C" {
+        static _NSConcreteGlobalBlock: c_void;
+    }
+
+    static SITE: OnceLock<Site> = OnceLock::new();
+    static FOUND: Mutex<Option<String>> = Mutex::new(None);
+    static IN_FLIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    unsafe extern "C" fn on_cookies(_block: *mut c_void, cookies: *mut AnyObject) {
+        IN_FLIGHT.store(false, std::sync::atomic::Ordering::Release);
+        let Some(&site) = SITE.get() else { return };
+        if cookies.is_null() {
+            return;
+        }
+        unsafe {
+            let count: usize = msg_send![cookies, count];
+            let mut pairs = Vec::with_capacity(count);
+            for i in 0..count {
+                let c: *mut AnyObject = msg_send![cookies, objectAtIndex: i];
+                if c.is_null() {
+                    continue;
+                }
+                let name: Retained<NSString> = msg_send![c, name];
+                let value: Retained<NSString> = msg_send![c, value];
+                pairs.push(format!("{name}={value}"));
+            }
+            if let Some(session) = crate::login::parse_pasted(site, &pairs.join("; ")) {
+                *FOUND.lock().unwrap() = Some(session);
+            }
+        }
+    }
+
+    static COOKIE_DESC: BlockDescriptor = BlockDescriptor { reserved: 0, size: std::mem::size_of::<CookieBlock>() as u64 };
+    static COOKIE_BLOCK: CookieBlock = CookieBlock {
+        isa: &raw const _NSConcreteGlobalBlock,
+        flags: 1 << 28,
+        reserved: 0,
+        invoke: on_cookies,
+        descriptor: &COOKIE_DESC,
+    };
+
+    pub fn available() -> bool {
+        true
+    }
+
+    fn setup_edit_menu(app: &AnyObject) {
+        unsafe {
+            let menubar: Retained<AnyObject> = msg_send![class!(NSMenu), new];
+            let app_item: Retained<AnyObject> = msg_send![class!(NSMenuItem), new];
+            let _: () = msg_send![&menubar, addItem: &*app_item];
+            let app_menu: Retained<AnyObject> = msg_send![class!(NSMenu), new];
+            let close_title = NSString::from_str("Close");
+            let close_key = NSString::from_str("w");
+            let alloc: Allocated<AnyObject> = msg_send![class!(NSMenuItem), alloc];
+            let close_item: Retained<AnyObject> = msg_send![alloc, initWithTitle: &*close_title, action: sel!(performClose:), keyEquivalent: &*close_key];
+            let _: () = msg_send![&app_menu, addItem: &*close_item];
+            let _: () = msg_send![&app_item, setSubmenu: &*app_menu];
+
+            let edit_item: Retained<AnyObject> = msg_send![class!(NSMenuItem), new];
+            let _: () = msg_send![&menubar, addItem: &*edit_item];
+            let edit_title = NSString::from_str("Edit");
+            let edit_alloc: Allocated<AnyObject> = msg_send![class!(NSMenu), alloc];
+            let edit_menu: Retained<AnyObject> = msg_send![edit_alloc, initWithTitle: &*edit_title];
+            for (title, action, key) in [
+                ("Cut", sel!(cut:), "x"),
+                ("Copy", sel!(copy:), "c"),
+                ("Paste", sel!(paste:), "v"),
+                ("Select All", sel!(selectAll:), "a"),
+            ] {
+                let t = NSString::from_str(title);
+                let k = NSString::from_str(key);
+                let a: Allocated<AnyObject> = msg_send![class!(NSMenuItem), alloc];
+                let item: Retained<AnyObject> = msg_send![a, initWithTitle: &*t, action: action, keyEquivalent: &*k];
+                let _: () = msg_send![&edit_menu, addItem: &*item];
+            }
+            let _: () = msg_send![&edit_item, setSubmenu: &*edit_menu];
+            let _: () = msg_send![app, setMainMenu: &*menubar];
+        }
+    }
+
+    pub fn run(site: Site, _profile_dir: &Path) -> Result<Option<String>, Box<dyn std::error::Error>> {
+        let _ = SITE.set(site);
+        let mtm = MainThreadMarker::new().ok_or("login window must run on main thread")?;
+        let app: Retained<AnyObject> = unsafe { msg_send![class!(NSApplication), sharedApplication] };
+        // NSApplicationActivationPolicyRegular = 0
+        let _: bool = unsafe { msg_send![&app, setActivationPolicy: 0isize] };
+        setup_edit_menu(&app);
+
+        let title = NSString::from_str(match site {
+            Site::Google => crate::tr!("login-youtube"),
+            Site::Spotify => crate::tr!("transfer-sign-in-spotify"),
+        });
+        let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(500.0, 720.0));
+        let mask = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable | NSWindowStyleMask::Miniaturizable;
+        let window: Retained<NSWindow> = unsafe {
+            let alloc: Allocated<NSWindow> = msg_send![class!(NSWindow), alloc];
+            msg_send![
+                alloc,
+                initWithContentRect: rect,
+                styleMask: mask,
+                backing: NSBackingStoreType::Buffered,
+                defer: false
+            ]
+        };
+        window.setTitle(&title);
+        unsafe {
+            let _: () = msg_send![&window, setReleasedWhenClosed: false];
+        }
+        window.center();
+        if std::env::var_os("YTM_LOGIN_TEST").is_some() {
+            window.setFrameOrigin(NSPoint::new(-3000.0, 0.0));
+        }
+
+        let (webview, cookie_store): (Retained<AnyObject>, Retained<AnyObject>) = unsafe {
+            let cfg: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
+            let store: Retained<AnyObject> = msg_send![class!(WKWebsiteDataStore), nonPersistentDataStore];
+            let cookie_store: Retained<AnyObject> = msg_send![&store, httpCookieStore];
+            let _: () = msg_send![&cfg, setWebsiteDataStore: &*store];
+
+            let bounds: NSRect = msg_send![&window.contentView().unwrap(), bounds];
+            let alloc: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
+            let wv: Retained<AnyObject> = msg_send![alloc, initWithFrame: bounds, configuration: &*cfg];
+            // Autoresize with content view (NSViewWidthSizable | NSViewHeightSizable = 18)
+            let _: () = msg_send![&wv, setAutoresizingMask: 18usize];
+            let url_str = NSString::from_str(start(site));
+            let url: Retained<AnyObject> = msg_send![class!(NSURL), URLWithString: &*url_str];
+            let req: Retained<AnyObject> = msg_send![class!(NSURLRequest), requestWithURL: &*url];
+            let _: Option<Retained<AnyObject>> = msg_send![&wv, loadRequest: &*req];
+            (wv, cookie_store)
+        };
+
+        unsafe {
+            let view: &objc2_app_kit::NSView = &*(Retained::as_ptr(&webview) as *const objc2_app_kit::NSView);
+            window.setContentView(Some(view));
+        }
+        window.makeKeyAndOrderFront(None);
+        unsafe {
+            let _: () = msg_send![&app, activateIgnoringOtherApps: true];
+        }
+
+        let timeout = std::env::var("YTM_LOGIN_TEST").ok().and_then(|v| v.parse::<u64>().ok()).map(Duration::from_secs);
+        let started = Instant::now();
+        let mut last_poll = Instant::now() - Duration::from_secs(1);
+        let mode = NSString::from_str("kCFRunLoopDefaultMode");
+
+        let _ = mtm;
+        loop {
+            if let Some(cookie) = FOUND.lock().unwrap().take() {
+                window.close();
+                return Ok(Some(cookie));
+            }
+            if !window.isVisible() || timeout.is_some_and(|t| started.elapsed() >= t) {
+                window.close();
+                return Ok(None);
+            }
+            if last_poll.elapsed() >= Duration::from_millis(250) {
+                last_poll = Instant::now();
+                let current_url: Option<String> = unsafe {
+                    let u: Option<Retained<AnyObject>> = msg_send![&webview, URL];
+                    u.and_then(|u| {
+                        let s: Option<Retained<NSString>> = msg_send![&u, absoluteString];
+                        s.map(|s| s.to_string())
+                    })
+                };
+                if let Some(src) = current_url
+                    && src.starts_with(site.page())
+                    && !IN_FLIGHT.swap(true, std::sync::atomic::Ordering::AcqRel)
+                {
+                    unsafe {
+                        let _: () = msg_send![&cookie_store, getAllCookies: (&raw const COOKIE_BLOCK).cast::<c_void>()];
+                    }
+                }
+            }
+            unsafe {
+                let until: Retained<AnyObject> = msg_send![class!(NSDate), dateWithTimeIntervalSinceNow: 0.1f64];
+                let ev: Option<Retained<AnyObject>> = msg_send![
+                    &app,
+                    nextEventMatchingMask: usize::MAX,
+                    untilDate: &*until,
+                    inMode: &*mode,
+                    dequeue: true
+                ];
+                if let Some(ev) = ev {
+                    let _: () = msg_send![&app, sendEvent: &*ev];
+                    let _: () = msg_send![&app, updateWindows];
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

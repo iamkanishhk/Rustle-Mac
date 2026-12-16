@@ -3,9 +3,14 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/icon/icon.ico");
     theme_presets();
     // Recognize song's Core Audio tap is macOS 14.2 on: weakly, so the app still starts on
-    // older macOS, which it checks before tapping.
+    // older macOS, which it checks before tapping. Network and UserNotifications are also
+    // linked weakly for compatibility across macOS versions.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-arg=-Wl,-weak_framework,CoreAudio");
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,Network");
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,UserNotifications");
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,Speech");
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,AVFoundation");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         winresource::WindowsResource::new()

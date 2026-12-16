@@ -392,7 +392,8 @@ fn badge(app: &App, ui: &Ui, cover: Rect) {
 /// Minimize and the full window, at the top right of `r`.
 fn window_buttons(app: &mut App, ui: &mut Ui, r: Rect) {
     let c = pos2(r.right() - 28.0, r.top() + 28.0);
-    let (resp, k) = disc(ui, c, 30.0, "maximize", &crate::tr!("player-with-shortcut", action = crate::tr!("player-full-window"), key = "Ctrl+M"));
+    let key = if cfg!(target_os = "macos") { "⌘M" } else { "Ctrl+M" };
+    let (resp, k) = disc(ui, c, 30.0, "maximize", &crate::tr!("player-with-shortcut", action = crate::tr!("player-full-window"), key = key));
     icon_at(ui, c, icon::MAXIMIZE_2, 14.0 * k, Color32::WHITE);
     if resp.clicked() {
         app.actions.push(Action::Mini(false));

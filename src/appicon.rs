@@ -93,12 +93,40 @@ pub fn save(data_dir: &Path, id: &str) {
     }
 }
 
-/// Show `v` on the window: its title bar (small icon) and taskbar button (big icon).
-/// egui's icon command only sets the small one, so the taskbar kept the old icon.
-#[cfg_attr(not(windows), allow(unused_variables))]
+/// Show `v` on the window: its title bar (small icon) and taskbar button (big icon) on
+/// Windows, or the Dock icon on macOS.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_variables))]
 pub fn set_window_icon(v: &Variant) {
     #[cfg(windows)]
     window::set(v);
+    #[cfg(target_os = "macos")]
+    mac::set(v);
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use objc2::rc::{Allocated, Retained};
+    use objc2::runtime::AnyObject;
+    use objc2::{MainThreadMarker, class, msg_send};
+
+    use super::Variant;
+
+    pub fn set(v: &Variant) {
+        let Some(_mtm) = MainThreadMarker::new() else { return };
+        let png = v.png(256);
+        if png.is_empty() {
+            return;
+        }
+        unsafe {
+            let data: Retained<AnyObject> = msg_send![class!(NSData), dataWithBytes: png.as_ptr().cast::<std::ffi::c_void>(), length: png.len()];
+            let alloc: Allocated<AnyObject> = msg_send![class!(NSImage), alloc];
+            let image: Option<Retained<AnyObject>> = msg_send![alloc, initWithData: &*data];
+            if let Some(image) = image {
+                let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+                let _: () = msg_send![&app, setApplicationIconImage: &*image];
+            }
+        }
+    }
 }
 
 /// The main window's handle, from `main`.

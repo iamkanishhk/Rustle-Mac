@@ -426,26 +426,26 @@ impl App {
                 !typing
                     && i.events.iter().any(|e| matches!(e, egui::Event::Key { key: which, pressed: true, repeat: false, modifiers, .. } if *which == key &&!modifiers.ctrl && !modifiers.alt && !modifiers.command))
             };
-            let ctrl = |key| !editing && i.modifiers.ctrl && i.key_pressed(key);
+            let cmd = |key| !editing && i.modifiers.command && i.key_pressed(key);
             (
                 k(egui::Key::Space),
                 (!backup_prompt_open && i.pointer.button_pressed(egui::PointerButton::Extra1))
                     || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft)),
                 (!backup_prompt_open && i.pointer.button_pressed(egui::PointerButton::Extra2))
                     || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowRight)),
-                ctrl(egui::Key::ArrowRight),
-                ctrl(egui::Key::ArrowLeft),
+                cmd(egui::Key::ArrowRight),
+                cmd(egui::Key::ArrowLeft),
                 k(egui::Key::L),
                 k(egui::Key::F) || k(egui::Key::F11),
                 i.key_pressed(egui::Key::Escape),
-                ctrl(egui::Key::ArrowUp),
-                ctrl(egui::Key::ArrowDown),
+                cmd(egui::Key::ArrowUp),
+                cmd(egui::Key::ArrowDown),
                 // Once per press: holding it doesn't flip back and forth.
-                i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::M, pressed: true, repeat: false, modifiers, .. } if modifiers.ctrl)),
+                i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::M, pressed: true, repeat: false, modifiers, .. } if modifiers.command)),
                 // Once per press too: holding it doesn't fire a request every repeat.
                 i.events.iter().any(|e| {
                     matches!(e, egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. }
-                        if !editing && (*key == egui::Key::F5 || (*key == egui::Key::R && modifiers.ctrl)))
+                        if !editing && (*key == egui::Key::F5 || (*key == egui::Key::R && modifiers.command)))
                 }),
                 // Quits for real, with Close to tray on too: GNOME has no tray to quit from (#143).
                 i.modifiers.command && i.key_pressed(egui::Key::Q),

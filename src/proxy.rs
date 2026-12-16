@@ -467,8 +467,93 @@ pub fn system() -> Option<url::Url> {
         };
         parse(&addr).ok()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(u) = macos_proxy() {
+            return Some(u);
+        }
+        env_var(&["HTTPS_PROXY", "https_proxy"]).or_else(|| env_var(&["ALL_PROXY", "all_proxy"]))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     env_var(&["HTTPS_PROXY", "https_proxy"]).or_else(|| env_var(&["ALL_PROXY", "all_proxy"]))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_proxy() -> Option<url::Url> {
+    use std::ffi::{CStr, c_char, c_void};
+
+    type CFDictionaryRef = *const c_void;
+    type CFStringRef = *const c_void;
+    type CFNumberRef = *const c_void;
+
+    const UTF8: u32 = 0x0800_0100;
+    const CF_NUMBER_SINT32: isize = 3;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDictionaryGetValue(the_dict: CFDictionaryRef, key: *const c_void) -> *const c_void;
+        fn CFNumberGetValue(number: CFNumberRef, the_type: isize, value_ptr: *mut c_void) -> bool;
+        fn CFStringGetCString(the_string: CFStringRef, buffer: *mut c_char, buffer_size: isize, encoding: u32) -> bool;
+        fn CFGetTypeID(cf: *const c_void) -> usize;
+        fn CFStringGetTypeID() -> usize;
+        fn CFNumberGetTypeID() -> usize;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    #[link(name = "CFNetwork", kind = "framework")]
+    unsafe extern "C" {
+        fn CFNetworkCopySystemProxySettings() -> CFDictionaryRef;
+        static kCFNetworkProxiesHTTPSEnable: CFStringRef;
+        static kCFNetworkProxiesHTTPSProxy: CFStringRef;
+        static kCFNetworkProxiesHTTPSPort: CFStringRef;
+        static kCFNetworkProxiesHTTPEnable: CFStringRef;
+        static kCFNetworkProxiesHTTPProxy: CFStringRef;
+        static kCFNetworkProxiesHTTPPort: CFStringRef;
+        static kCFNetworkProxiesSOCKSEnable: CFStringRef;
+        static kCFNetworkProxiesSOCKSProxy: CFStringRef;
+        static kCFNetworkProxiesSOCKSPort: CFStringRef;
+    }
+
+    unsafe {
+        let dict = CFNetworkCopySystemProxySettings();
+        if dict.is_null() {
+            return None;
+        }
+        let get_i32 = |key: CFStringRef| -> Option<i32> {
+            let v = CFDictionaryGetValue(dict, key);
+            if v.is_null() || CFGetTypeID(v) != CFNumberGetTypeID() {
+                return None;
+            }
+            let mut n = 0i32;
+            CFNumberGetValue(v, CF_NUMBER_SINT32, (&raw mut n).cast()).then_some(n)
+        };
+        let get_str = |key: CFStringRef| -> Option<String> {
+            let v = CFDictionaryGetValue(dict, key);
+            if v.is_null() || CFGetTypeID(v) != CFStringGetTypeID() {
+                return None;
+            }
+            let mut buf = [0 as c_char; 512];
+            CFStringGetCString(v, buf.as_mut_ptr(), buf.len() as isize, UTF8)
+                .then(|| CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
+                .filter(|s| !s.is_empty())
+        };
+        let pick = |enable: CFStringRef, host: CFStringRef, port: CFStringRef, scheme: &str| -> Option<url::Url> {
+            if get_i32(enable).unwrap_or(0) == 0 {
+                return None;
+            }
+            let host = get_str(host)?;
+            let addr = match get_i32(port).filter(|&p| p > 0) {
+                Some(p) => format!("{scheme}://{host}:{p}"),
+                None => format!("{scheme}://{host}"),
+            };
+            parse(&addr).ok()
+        };
+        let found = pick(kCFNetworkProxiesHTTPSEnable, kCFNetworkProxiesHTTPSProxy, kCFNetworkProxiesHTTPSPort, "http")
+            .or_else(|| pick(kCFNetworkProxiesHTTPEnable, kCFNetworkProxiesHTTPProxy, kCFNetworkProxiesHTTPPort, "http"))
+            .or_else(|| pick(kCFNetworkProxiesSOCKSEnable, kCFNetworkProxiesSOCKSProxy, kCFNetworkProxiesSOCKSPort, "socks5"));
+        CFRelease(dict);
+        found
+    }
 }
 
 #[cfg(windows)]

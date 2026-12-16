@@ -1678,6 +1678,7 @@ impl App {
             }
             Err(Failure::SpeechOff) => {
                 // Windows' own page, where the one switch it needs is.
+                #[cfg(windows)]
                 if let Err(e) = std::process::Command::new("explorer").arg("ms-settings:privacy-speech").spawn() {
                     log::warn!("voice search: {e}");
                 }

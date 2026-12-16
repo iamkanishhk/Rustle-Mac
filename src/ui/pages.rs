@@ -3031,7 +3031,8 @@ fn settings_sound(app: &mut App, ui: &mut Ui) {
             toggle(ui, &mut app.high_quality, tr!("settings-high-quality-audio"));
         });
         divider(ui);
-        setting_row(ui, tr!("settings-lower-on-metered"), Some(tr!("settings-lower-on-metered-desc")), |ui| {
+        let metered_desc = if cfg!(target_os = "macos") { tr!("settings-lower-on-metered-desc-macos") } else { tr!("settings-lower-on-metered-desc") };
+        setting_row(ui, tr!("settings-lower-on-metered"), Some(metered_desc), |ui| {
             toggle(ui, &mut app.lower_on_metered, tr!("settings-lower-on-metered"));
         });
         divider(ui);
@@ -3485,7 +3486,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
             let desc = if app.accent_source == AccentSource::File {
                 tr!("settings-accent-desc-file").to_owned()
             } else if has_system {
-                tr!("settings-accent-desc-windows").to_owned()
+                if cfg!(target_os = "macos") { tr!("settings-accent-desc-macos") } else { tr!("settings-accent-desc-windows") }.to_owned()
             } else {
                 tr!("settings-accent-desc").to_owned()
             };
@@ -3633,7 +3634,8 @@ fn settings_zoom(ui: &mut Ui) {
     let pct = |z: f32| format!("{}%", (z * 100.0).round() as i32);
     let zoom = ui.ctx().zoom_factor();
     let mut pick = None;
-    setting_row(ui, tr!("settings-zoom"), Some(tr!("settings-zoom-desc")), |ui| {
+    let zoom_desc = if cfg!(target_os = "macos") { tr!("settings-zoom-desc-macos") } else { tr!("settings-zoom-desc") };
+    setting_row(ui, tr!("settings-zoom"), Some(zoom_desc), |ui| {
         let btn = dropdown_button(ui, &pct(zoom), 120.0, tr!("settings-zoom"));
         widgets::menu_popup(&btn).show(|ui| {
             widgets::menu_body(ui, 120.0);
@@ -3794,6 +3796,8 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
             let ok = crate::notify::available();
             let desc = if ok {
                 tr!("settings-song-notifications-desc")
+            } else if cfg!(target_os = "macos") {
+                tr!("settings-song-notifications-unavailable-macos")
             } else {
                 tr!("settings-song-notifications-unavailable")
             };
@@ -3861,15 +3865,24 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
             Graphics::Auto => tr!("settings-graphics-auto"),
             Graphics::Integrated => tr!("settings-graphics-integrated"),
             Graphics::Dedicated => tr!("settings-graphics-dedicated"),
-            Graphics::Vulkan => tr!("settings-graphics-vulkan"),
+            Graphics::Vulkan => if cfg!(target_os = "macos") { tr!("settings-graphics-metal") } else { tr!("settings-graphics-vulkan") },
         };
         let now = crate::renderer::adapter().unwrap_or("-");
-        let desc = tr!("settings-graphics-desc", adapter = now);
+        let desc = if cfg!(target_os = "macos") {
+            tr!("settings-graphics-desc-macos", adapter = now)
+        } else {
+            tr!("settings-graphics-desc", adapter = now)
+        };
+        let options: &[Graphics] = if cfg!(target_os = "macos") {
+            &[Graphics::Auto, Graphics::Vulkan]
+        } else {
+            &Graphics::ALL
+        };
         setting_row(ui, tr!("settings-graphics"), Some(&desc), |ui| {
             let btn = dropdown_button(ui, graphics_name(app.graphics), 190.0, tr!("settings-graphics"));
             widgets::menu_popup(&btn).show(|ui| {
                 widgets::menu_body(ui, 220.0);
-                for g in Graphics::ALL {
+                for &g in options {
                     if option_row(ui, graphics_name(g), g == app.graphics).clicked() {
                         app.graphics = g;
                         if let Err(e) = crate::renderer::set_mode(app.backend.data_dir(), g) {
@@ -3932,8 +3945,9 @@ fn settings_mini(app: &mut App, ui: &mut Ui) {
 
 /// Settings › App icon.
 fn settings_app_icon(app: &mut App, ui: &mut Ui) {
-    // Linux desktops take the icon from the app's menu entry.
-    let (what, more) = if cfg!(target_os = "linux") {
+    let (what, more) = if cfg!(target_os = "macos") {
+        (tr!("settings-app-icon-note-macos"), "")
+    } else if cfg!(target_os = "linux") {
         (tr!("settings-app-icon-note-linux"), "")
     } else {
         (tr!("settings-app-icon-note"), " A pinned taskbar icon can take a moment to catch up.")
@@ -3945,7 +3959,8 @@ fn settings_app_icon(app: &mut App, ui: &mut Ui) {
             ui.add_space(14.0);
         }
         divider(ui);
-        setting_row(ui, tr!("settings-preview"), Some(tr!("settings-preview-desc")), |ui| {
+        let preview_desc = if cfg!(target_os = "macos") { tr!("settings-preview-desc-macos") } else { tr!("settings-preview-desc") };
+        setting_row(ui, tr!("settings-preview"), Some(preview_desc), |ui| {
             icon_preview(ui, crate::appicon::get(app.app_icon));
         });
     });
@@ -4037,7 +4052,7 @@ fn canvas_token_rows(app: &mut App, ui: &mut Ui) {
     let desc = match (&error, has) {
         (Some(e), _) => e.clone(),
         (None, true) => tr!("settings-canvas-token-saved").to_owned(),
-        (None, false) => tr!("settings-canvas-token-desc").to_owned(),
+        (None, false) => if cfg!(target_os = "macos") { tr!("settings-canvas-token-desc-macos") } else { tr!("settings-canvas-token-desc") }.to_owned(),
     };
     let (mut save, mut clear) = (false, false);
     let ready = !typed.trim().is_empty();
@@ -4195,23 +4210,26 @@ fn settings_updates(app: &mut App, ui: &mut Ui) {
 /// Settings › Keyboard shortcuts.
 fn settings_shortcuts(ui: &mut Ui) {
     settings_section(ui, tr!("settings-keyboard-shortcuts"), None, None, |ui| {
+        let mod_key = if cfg!(target_os = "macos") { tr!("settings-cmd") } else { tr!("settings-ctrl") };
+        let alt_key = if cfg!(target_os = "macos") { tr!("settings-option") } else { tr!("settings-alt") };
+        let refresh_key = if cfg!(target_os = "macos") { tr!("settings-cmd-r") } else { tr!("settings-f5-ctrl-r") };
         let keys: &[(&str, &[&str])] = &[
             (tr!("settings-play-pause"), &[tr!("settings-space")]),
-            (tr!("settings-next-previous-song"), &[tr!("settings-ctrl"), "→ / ←"]),
-            (tr!("settings-volume-up-down"), &[tr!("settings-ctrl"), "↑ / ↓"]),
+            (tr!("settings-next-previous-song"), &[mod_key, "→ / ←"]),
+            (tr!("settings-volume-up-down"), &[mod_key, "↑ / ↓"]),
             (tr!("settings-shortcut-seek"), &["← / →"]),
-            (tr!("settings-shortcut-command-palette"), &[tr!("settings-ctrl"), "K"]),
-            (tr!("settings-search"), &[tr!("settings-ctrl"), "F"]),
-            (tr!("settings-shortcut-find-in-list"), &[tr!("settings-ctrl"), tr!("settings-shift"), "F"]),
+            (tr!("settings-shortcut-command-palette"), &[mod_key, "K"]),
+            (tr!("settings-search"), &[mod_key, "F"]),
+            (tr!("settings-shortcut-find-in-list"), &[mod_key, tr!("settings-shift"), "F"]),
             (tr!("settings-lyrics-and-now-playing"), &["L"]),
             (tr!("settings-shortcut-full-screen"), &["F / F11"]),
             (tr!("settings-shortcut-video-fill"), &["Z"]),
-            (tr!("settings-mini-player-on-off"), &[tr!("settings-ctrl"), "M"]),
-            (tr!("settings-back-forward"), &[tr!("settings-alt"), "← / →"]),
+            (tr!("settings-mini-player-on-off"), &[mod_key, "M"]),
+            (tr!("settings-back-forward"), &[alt_key, "← / →"]),
             (tr!("settings-shortcut-back-forward-mouse"), &[tr!("settings-side-buttons")]),
-            (tr!("settings-refresh-the-page"), &[tr!("settings-f5-ctrl-r")]),
-            (tr!("settings-zoom-in-out"), &[tr!("settings-ctrl"), "+ / −"]),
-            (tr!("settings-shortcut-zoom-reset"), &[tr!("settings-ctrl"), "0"]),
+            (tr!("settings-refresh-the-page"), &[refresh_key]),
+            (tr!("settings-zoom-in-out"), &[mod_key, "+ / −"]),
+            (tr!("settings-shortcut-zoom-reset"), &[mod_key, "0"]),
             (tr!("settings-shortcut-leave"), &[tr!("settings-esc")]),
         ];
         for (i, (what, combo)) in keys.iter().enumerate() {
@@ -4329,11 +4347,13 @@ fn network(app: &mut App, ui: &mut Ui) {
             let desc = match cached {
                 Some((_, desc)) => desc,
                 None => {
-                    let desc = match (proxy::system(), cfg!(windows)) {
-                        (Some(p), true) => tr!("settings-proxy-windows-uses", proxy = proxy::redact(&p)),
-                        (None, true) => tr!("settings-proxy-windows-none").to_owned(),
-                        (Some(p), false) => tr!("settings-proxy-environment-sets", proxy = proxy::redact(&p)),
-                        (None, false) => tr!("settings-proxy-environment-none").to_owned(),
+                    let desc = match (proxy::system(), cfg!(windows), cfg!(target_os = "macos")) {
+                        (Some(p), true, _) => tr!("settings-proxy-windows-uses", proxy = proxy::redact(&p)),
+                        (None, true, _) => tr!("settings-proxy-windows-none").to_owned(),
+                        (Some(p), false, true) => tr!("settings-proxy-macos-uses", proxy = proxy::redact(&p)),
+                        (None, false, true) => tr!("settings-proxy-macos-none").to_owned(),
+                        (Some(p), false, false) => tr!("settings-proxy-environment-sets", proxy = proxy::redact(&p)),
+                        (None, false, false) => tr!("settings-proxy-environment-none").to_owned(),
                     };
                     ui.data_mut(|d| d.insert_temp(id, (now, desc.clone())));
                     desc

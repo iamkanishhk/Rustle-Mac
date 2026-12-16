@@ -14,6 +14,12 @@ pub fn set_hwnd(hwnd: *mut std::ffi::c_void) {
     imp::init(hwnd as usize);
 }
 
+/// macOS: the main window's NSView, from `main`.
+#[cfg(target_os = "macos")]
+pub fn set_view(ns_view: *mut std::ffi::c_void) {
+    mac::init(ns_view);
+}
+
 /// Enter or leave full screen. False when this platform (or a missing window handle)
 /// leaves it to winit.
 pub fn set(on: bool) -> bool {
@@ -26,12 +32,14 @@ pub fn set(on: bool) -> bool {
     }
 }
 
-/// The work area (the monitor less the taskbar) of the monitor the window is on, in
-/// physical pixels. None where the app can't ask (not Windows, no window handle yet).
+/// The work area (the monitor less the taskbar / menu bar & Dock) of the monitor the
+/// window is on, in physical pixels.
 pub fn work_area() -> Option<egui::Rect> {
     #[cfg(windows)]
     return imp::work_area();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return mac::work_area();
+    #[cfg(not(any(windows, target_os = "macos")))]
     None
 }
 
@@ -39,7 +47,9 @@ pub fn work_area() -> Option<egui::Rect> {
 pub fn refresh_rate() -> Option<f64> {
     #[cfg(windows)]
     return imp::refresh_rate();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return mac::refresh_rate();
+    #[cfg(not(any(windows, target_os = "macos")))]
     None
 }
 
@@ -83,10 +93,122 @@ pub fn start_drag(from: (i32, i32)) -> bool {
 pub fn on_a_monitor(rect: egui::Rect) -> bool {
     #[cfg(windows)]
     return imp::on_a_monitor(rect);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return mac::on_a_monitor(rect);
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = rect;
         true
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicPtr, Ordering};
+
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{MainThreadMarker, class, msg_send, sel};
+    use objc2_app_kit::NSView;
+    use objc2_foundation::NSRect;
+
+    static VIEW: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGDisplayCopyDisplayMode(display: u32) -> *const c_void;
+        fn CGDisplayModeGetRefreshRate(mode: *const c_void) -> f64;
+        fn CGDisplayModeRelease(mode: *const c_void);
+    }
+
+    pub fn init(ns_view: *mut c_void) {
+        VIEW.store(ns_view, Ordering::Relaxed);
+    }
+
+    fn current_screen() -> Option<(Retained<AnyObject>, f64)> {
+        let _mtm = MainThreadMarker::new()?;
+        let screens: Retained<AnyObject> = unsafe { msg_send![class!(NSScreen), screens] };
+        let count: usize = unsafe { msg_send![&screens, count] };
+        if count == 0 {
+            return None;
+        }
+        let primary: Retained<AnyObject> = unsafe { msg_send![&screens, objectAtIndex: 0usize] };
+        let primary_frame: NSRect = unsafe { msg_send![&primary, frame] };
+        let primary_h = primary_frame.size.height;
+
+        let ptr = VIEW.load(Ordering::Relaxed);
+        let screen: Option<Retained<AnyObject>> = if !ptr.is_null() {
+            let view = unsafe { &*(ptr as *const NSView) };
+            view.window().and_then(|w| unsafe { msg_send![&w, screen] })
+        } else {
+            None
+        };
+        let screen = screen.or_else(|| unsafe { msg_send![class!(NSScreen), mainScreen] })?;
+        Some((screen, primary_h))
+    }
+
+    /// Convert AppKit bottom-left logical coordinates to winit top-left physical pixels.
+    fn to_physical_rect(r: NSRect, primary_h: f64, scale: f64) -> egui::Rect {
+        let min_x = (r.origin.x * scale) as f32;
+        let min_y = ((primary_h - (r.origin.y + r.size.height)) * scale) as f32;
+        let max_x = ((r.origin.x + r.size.width) * scale) as f32;
+        let max_y = ((primary_h - r.origin.y) * scale) as f32;
+        egui::Rect::from_min_max(egui::pos2(min_x, min_y), egui::pos2(max_x, max_y))
+    }
+
+    pub fn work_area() -> Option<egui::Rect> {
+        let (screen, primary_h) = current_screen()?;
+        let vf: NSRect = unsafe { msg_send![&screen, visibleFrame] };
+        let scale: f64 = unsafe { msg_send![&screen, backingScaleFactor] };
+        Some(to_physical_rect(vf, primary_h, scale.max(1.0)))
+    }
+
+    pub fn on_a_monitor(rect: egui::Rect) -> bool {
+        let Some(_mtm) = MainThreadMarker::new() else { return true };
+        let screens: Retained<AnyObject> = unsafe { msg_send![class!(NSScreen), screens] };
+        let count: usize = unsafe { msg_send![&screens, count] };
+        if count == 0 {
+            return true;
+        }
+        let primary: Retained<AnyObject> = unsafe { msg_send![&screens, objectAtIndex: 0usize] };
+        let primary_frame: NSRect = unsafe { msg_send![&primary, frame] };
+        let primary_h = primary_frame.size.height;
+        for i in 0..count {
+            let screen: Retained<AnyObject> = unsafe { msg_send![&screens, objectAtIndex: i] };
+            let frame: NSRect = unsafe { msg_send![&screen, frame] };
+            let scale: f64 = unsafe { msg_send![&screen, backingScaleFactor] };
+            if to_physical_rect(frame, primary_h, scale.max(1.0)).intersects(rect) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn refresh_rate() -> Option<f64> {
+        let (screen, _) = current_screen()?;
+        let desc: Retained<AnyObject> = unsafe { msg_send![&screen, deviceDescription] };
+        let key = objc2_foundation::NSString::from_str("NSScreenNumber");
+        let num: Option<Retained<AnyObject>> = unsafe { msg_send![&desc, objectForKey: &*key] };
+        if let Some(num) = num {
+            let display_id: u32 = unsafe { msg_send![&num, unsignedIntValue] };
+            let mode = unsafe { CGDisplayCopyDisplayMode(display_id) };
+            if !mode.is_null() {
+                let hz = unsafe { CGDisplayModeGetRefreshRate(mode) };
+                unsafe { CGDisplayModeRelease(mode) };
+                if hz > 1.0 {
+                    return Some(hz);
+                }
+            }
+        }
+        let responds: bool = unsafe { msg_send![&screen, respondsToSelector: sel!(maximumFramesPerSecond)] };
+        if responds {
+            let fps: isize = unsafe { msg_send![&screen, maximumFramesPerSecond] };
+            if fps > 1 {
+                return Some(fps as f64);
+            }
+        }
+        None
     }
 }
 

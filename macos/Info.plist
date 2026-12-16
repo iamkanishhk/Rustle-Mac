@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>YT Music</string>
+	<string>Rustle</string>
 	<key>CFBundleExecutable</key>
 	<string>rustle</string>
 	<key>CFBundleIconFile</key>
@@ -15,19 +15,40 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>YT Music</string>
+	<string>Rustle</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>@VERSION@</string>
 	<key>CFBundleVersion</key>
 	<string>@VERSION@</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.rustle.rustle</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>rustle</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.music</string>
+	<key>LSArchitecturePriority</key>
+	<array>
+		<string>x86_64</string>
+	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>11.0</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Recognize song listens to what your Mac plays to find out which song it is.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Rustle scans your local network to discover and stream to AirPlay speakers.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Voice search uses your microphone to search for music by voice.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Voice search uses macOS speech recognition to turn your spoken query into a search.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>

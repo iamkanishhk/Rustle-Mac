@@ -1,19 +1,19 @@
 #!/bin/sh
-# Make rustle.app from a built binary:
-#   macos/bundle.sh target/release/rustle 0.2.24 out [portable]
+# Make Rustle.app from a built binary:
+#   macos/bundle.sh target/x86_64-apple-darwin/release/rustle 0.1.0 dist [portable]
 # With `portable`, the app keeps its data in a folder beside itself (see portable.txt).
 # The app is signed ad hoc (there's no Developer ID), so macOS asks before its first
-# launch: right-click it and pick Open, or run `xattr -dr com.apple.quarantine rustle.app`.
+# launch: right-click it and pick Open, or run `xattr -dr com.apple.quarantine Rustle.app`.
 set -e
 
 bin=$1
 version=$2
 out=$3
 kind=$4
-[ -n "$bin" ] && [ -n "$version" ] && [ -n "$out" ] || { echo "usage: $0 <binary> <version> <out dir>"; exit 1; }
+[ -n "$bin" ] && [ -n "$version" ] && [ -n "$out" ] || { echo "usage: $0 <binary> <version> <out dir> [portable]"; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 icon="$here/../assets/icon/icon.png"
-app="$out/rustle.app"
+app="$out/Rustle.app"
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -35,5 +35,5 @@ iconutil -c icns "$set" -o "$app/Contents/Resources/rustle.icns"
 # Before signing: the signature seals everything in Resources.
 [ "$kind" = portable ] && cp "$here/portable.txt" "$app/Contents/Resources/portable.txt"
 
-codesign --force --sign - "$app"
+codesign --force --deep --sign - "$app"
 echo "Made $app"

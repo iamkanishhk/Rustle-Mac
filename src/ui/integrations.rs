@@ -249,7 +249,7 @@ impl App {
         self.app_icon = id;
         let v = crate::appicon::get(id);
         crate::appicon::save(self.backend.data_dir(), id);
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             crate::appicon::set_window_icon(v);
         } else if let Some(icon) = v.icon_data() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(Arc::new(icon))));

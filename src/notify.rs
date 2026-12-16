@@ -11,15 +11,17 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
 
-/// Windows' toasts and the freedesktop notifications Linux desktops show. Not macOS yet.
-pub const SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
+/// Windows' toasts, freedesktop notifications on Linux, and UserNotifications on macOS.
+pub const SUPPORTED: bool = cfg!(any(windows, target_os = "linux", target_os = "macos"));
 
 /// Notifications can show: on Windows, only for a copy with a Start menu entry (looked
-/// up once, a moment's work: see `look_up`).
+/// up once, a moment's work: see `look_up`); on macOS, when running inside a `.app` bundle.
 pub fn available() -> bool {
     #[cfg(windows)]
     return os::start_menu_id().is_some();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return os::available();
+    #[cfg(not(any(windows, target_os = "macos")))]
     SUPPORTED
 }
 
@@ -72,17 +74,17 @@ impl Notifier {
 }
 
 fn run(rx: Receiver<Song>) {
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     let mut os = os::Os::default();
     while let Ok(song) = rx.recv() {
         // Skipping through songs: only the one that stays.
         std::thread::sleep(Duration::from_millis(300));
         let song = rx.try_iter().last().unwrap_or(song);
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         if let Err(e) = os.show(&song) {
             log::warn!("song notification: {e}");
         }
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         let _ = song;
     }
 }
@@ -268,6 +270,142 @@ mod os {
                     Err(e)
                 }
             }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod os {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_foundation::NSString;
+
+    use super::Song;
+
+    #[repr(C)]
+    struct BlockDescriptor {
+        reserved: u64,
+        size: u64,
+    }
+
+    #[repr(C)]
+    struct GlobalBlock {
+        isa: *const c_void,
+        flags: i32,
+        reserved: i32,
+        invoke: unsafe extern "C" fn(*mut c_void, bool, *mut AnyObject),
+        descriptor: *const BlockDescriptor,
+    }
+
+    unsafe impl Sync for GlobalBlock {}
+    unsafe impl Sync for BlockDescriptor {}
+
+    unsafe extern "C" {
+        static _NSConcreteGlobalBlock: c_void;
+    }
+
+    unsafe extern "C" fn on_auth(_block: *mut c_void, _granted: bool, _err: *mut AnyObject) {}
+    unsafe extern "C" fn on_add(_block: *mut c_void, _err: *mut AnyObject) {}
+
+    static AUTH_DESC: BlockDescriptor = BlockDescriptor { reserved: 0, size: std::mem::size_of::<GlobalBlock>() as u64 };
+    static AUTH_BLOCK: GlobalBlock = GlobalBlock {
+        isa: &raw const _NSConcreteGlobalBlock,
+        flags: 1 << 28,
+        reserved: 0,
+        invoke: on_auth,
+        descriptor: &AUTH_DESC,
+    };
+
+    #[repr(C)]
+    struct AddBlock {
+        isa: *const c_void,
+        flags: i32,
+        reserved: i32,
+        invoke: unsafe extern "C" fn(*mut c_void, *mut AnyObject),
+        descriptor: *const BlockDescriptor,
+    }
+
+    unsafe impl Sync for AddBlock {}
+
+    static ADD_DESC: BlockDescriptor = BlockDescriptor { reserved: 0, size: std::mem::size_of::<AddBlock>() as u64 };
+    static ADD_BLOCK: AddBlock = AddBlock {
+        isa: &raw const _NSConcreteGlobalBlock,
+        flags: 1 << 28,
+        reserved: 0,
+        invoke: on_add,
+        descriptor: &ADD_DESC,
+    };
+
+    pub fn available() -> bool {
+        static OK: OnceLock<bool> = OnceLock::new();
+        *OK.get_or_init(|| {
+            std::env::current_exe().ok().is_some_and(|e| e.ancestors().nth(3).is_some_and(|a| a.extension().is_some_and(|x| x == "app")))
+        })
+    }
+
+    #[derive(Default)]
+    pub struct Os {
+        asked: bool,
+    }
+
+    impl Os {
+        pub fn show(&mut self, song: &Song) -> Result<(), String> {
+            if !available() {
+                return Ok(());
+            }
+            unsafe {
+                let Some(cls) = objc2::runtime::AnyClass::get(c"UNUserNotificationCenter") else {
+                    return Ok(());
+                };
+                let center: Retained<AnyObject> = msg_send![cls, currentNotificationCenter];
+                if !self.asked {
+                    self.asked = true;
+                    // UNAuthorizationOptionAlert = 1 << 2
+                    let _: () = msg_send![&center, requestAuthorizationWithOptions: 4usize, completionHandler: (&raw const AUTH_BLOCK).cast::<c_void>()];
+                }
+                let content_cls = objc2::runtime::AnyClass::get(c"UNMutableNotificationContent").ok_or("no UNMutableNotificationContent")?;
+                let content: Retained<AnyObject> = msg_send![content_cls, new];
+                let title = NSString::from_str(&song.title);
+                let body = NSString::from_str(&song.artist);
+                let _: () = msg_send![&content, setTitle: &*title];
+                let _: () = msg_send![&content, setBody: &*body];
+                if let Some(cover) = &song.cover
+                    && let Some(att_cls) = objc2::runtime::AnyClass::get(c"UNNotificationAttachment")
+                {
+                    let tmp = std::env::temp_dir().join("rustle-notify-cover.jpg");
+                    if std::fs::copy(cover, &tmp).is_ok() {
+                        let path_ns = NSString::from_str(&tmp.to_string_lossy());
+                        let url: Retained<AnyObject> = msg_send![class!(NSURL), fileURLWithPath: &*path_ns];
+                        let id = NSString::from_str("cover");
+                        let mut err: *mut AnyObject = std::ptr::null_mut();
+                        let att: Option<Retained<AnyObject>> = msg_send![
+                            att_cls,
+                            attachmentWithIdentifier: &*id,
+                            URL: &*url,
+                            options: std::ptr::null::<AnyObject>(),
+                            error: &mut err
+                        ];
+                        if let Some(att) = att {
+                            let arr: Retained<AnyObject> = msg_send![class!(NSArray), arrayWithObject: &*att];
+                            let _: () = msg_send![&content, setAttachments: &*arr];
+                        }
+                    }
+                }
+                let req_cls = objc2::runtime::AnyClass::get(c"UNNotificationRequest").ok_or("no UNNotificationRequest")?;
+                let req_id = NSString::from_str("rustle-now-playing");
+                let req: Retained<AnyObject> = msg_send![
+                    req_cls,
+                    requestWithIdentifier: &*req_id,
+                    content: &*content,
+                    trigger: std::ptr::null::<AnyObject>()
+                ];
+                let _: () = msg_send![&center, addNotificationRequest: &*req, withCompletionHandler: (&raw const ADD_BLOCK).cast::<c_void>()];
+            }
+            Ok(())
         }
     }
 }

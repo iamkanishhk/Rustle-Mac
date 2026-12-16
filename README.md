@@ -1,10 +1,10 @@
 # Rustle
 
-A fast, native music player for YouTube Music on Windows, written in Rust, with a macOS
+A fast, native music player for YouTube Music on Apple Intel macOS (`x86_64-apple-darwin`), written in Rust, with a macOS
 Music style interface. No Electron, no Chromium and no web view: egui draws the interface
 and rodio plays the audio.
 
-**Made by [GadgetCue](https://github.com/gadgetcue).**
+**Based on [Rustle](https://github.com/gadgetcue/Rustle) by [GadgetCue](https://github.com/gadgetcue).**
 
 ![Listen Now](docs/mockups/home.png)
 
@@ -23,20 +23,23 @@ and rodio plays the audio.
 - **Your library:** likes, playlists, history and downloads once you sign in.
 - **Full player:** large artwork, synced lyrics with romanization and translation, and an
   up next queue with crossfade.
-- **Floating mini player:** a small window with its own search, albums and playlists, that
-  you can move and resize smoothly.
+- **Floating mini player:** a small rounded window with its own search, albums and playlists
+  that you can move and resize smoothly, plus video Picture in Picture.
 - **Sound:** equalizer, volume levelling, sleep timer and a choice of output device,
   including AirPlay speakers.
 - **Your own music:** Navidrome or Subsonic, WebDAV, SMB shares and local folders.
 - **Extras:** listen together rooms, listening stats, Spotify playlist transfer, Last.fm and
-  ListenBrainz scrobbling, SponsorBlock for music videos, and song recognition
-  (experimental).
-- **Look:** macOS Music style with liquid glass, light and dark, themes and 20 languages.
+  ListenBrainz scrobbling, SponsorBlock for music videos, macOS media controls and Keychain
+  credential storage.
+- **Look:** macOS Music style with liquid glass, native traffic lights and Dock icon switcher,
+  light and dark system sync, themes and 20 languages.
 
 ## Memory and CPU, compared with the website
 
-Rustle is one native process with no browser engine inside. Here it is next to
-music.youtube.com in Microsoft Edge, measured on the same PC with the same song.
+Rustle is one native process with no browser engine inside. Below is the upstream benchmark
+from original Rustle next to music.youtube.com in Microsoft Edge, measured on the same machine
+with the same song (on Apple Intel macOS, Rustle likewise runs as a single native process with
+no embedded browser engine).
 
 | | Rustle 0.1.0 | YouTube Music in Edge |
 | --- | ---: | ---: |
@@ -48,10 +51,10 @@ music.youtube.com in Microsoft Edge, measured on the same PC with the same song.
 | CPU, open and not playing | 3.9% of one core | 6.6% of one core |
 | Processes | 1 | 10 to 11 |
 
-In this test Rustle reserved about a quarter of the memory the website did. The CPU
-difference is small.
+In that upstream test Rustle reserved about a quarter of the memory the website did. The CPU
+difference was small.
 
-**How it was measured** (December 2026)
+**How the upstream benchmark was measured** (December 2026)
 
 - PC: Ryzen 7 4800H, 16 GB RAM, GeForce GTX 1650 Ti, Windows 11. Edge 158.
 - Edge had a new, empty profile with one tab and no extensions. Both were signed out, muted,
@@ -62,75 +65,61 @@ difference is small.
   each app's processes.
 - **Memory in use** is the private working set, the figure Task Manager shows. **Memory
   reserved** is private bytes (committed memory).
-- Rustle hands unused memory back to Windows from time to time, so its "in use" figure moves
-  a lot (22 to 97 MB while playing, 8 to 26 MB when not). The reserved figure is the steadier
-  comparison.
 - Graphics card memory is not counted.
-
-This is one run on one PC, so expect different numbers on yours.
 
 ## Installation
 
-**Requirements:** Windows 10 or 11, 64-bit. No administrator rights and no other runtime
-are needed.
+**Requirements:** Apple Intel Mac (`x86_64`) running macOS 11 Big Sur or later. No extra
+runtime is needed.
 
-1. Open [Releases](https://github.com/gadgetcue/Rustle/releases) and download
-   `Rustle-Setup-0.1.0.exe`.
-2. Run it. The installer is not code signed, so Windows SmartScreen may warn you. Choose
-   **More info**, then **Run anyway**.
-3. In the installer window, tick **Add a desktop shortcut** if you want one, then choose
-   **Install**.
-4. Open Rustle from the Start menu. Sign in from the sidebar if you want your library; the
-   sign-in happens in your own browser.
+1. Open [Releases](https://github.com/iamkanishhk/Rustle-Mac/releases) and download
+   `rustle-setup-0.1.0-macos-x86_64.dmg` (or `rustle-portable-0.1.0-macos-x86_64.zip` for a
+   portable bundle).
+2. Open the disk image and drag **Rustle.app** into **Applications**.
+3. The app is signed ad hoc (no Apple Developer ID), so on first launch right-click
+   **Rustle.app** and choose **Open**, or run:
 
-Rustle is installed for your user only, in `%LOCALAPPDATA%\Programs\Rustle`.
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Rustle.app
+   ```
 
-**Silent install**
+4. Open **Rustle** from Applications or Spotlight. Sign in from the sidebar if you want your
+   library; sign-in opens a native WebKit window (or lets you paste a session cookie).
 
-```powershell
-.\Rustle-Setup-0.1.0.exe /VERYSILENT
-```
+Rustle stores settings, caches and downloads in `~/Library/Application Support/rustle`, and
+credentials in your macOS login Keychain. (The portable `.zip` keeps its data beside
+`Rustle.app`.)
 
-**Updating:** quit Rustle and run the newer installer over the old copy. Your settings,
-downloads and sign-in are kept. Rustle does not update itself.
+**Updating:** quit Rustle, open the newer `.dmg` and replace **Rustle.app** in
+**Applications**. Your settings, downloads and sign-in are kept.
 
 ## Uninstallation
 
-**From Windows settings**
+**From macOS**
 
-1. Quit Rustle (including from the system tray).
-2. Open **Settings > Apps > Installed apps**.
-3. Find **Rustle**, choose **...**, then **Uninstall**.
-
-**From a terminal**
-
-```powershell
-& "$env:LOCALAPPDATA\Programs\Rustle\rustle.exe" --uninstall
-```
-
-Add `--silent` to uninstall without a window.
-
-Uninstalling removes the app, its shortcuts and its Installed apps entry. Your settings,
-downloads and sign-in stay on your PC.
+1. Quit Rustle (`⌘Q`, or from the menu bar icon if **Close to tray** is enabled).
+2. Move `/Applications/Rustle.app` to the Trash.
 
 **Removing everything else**
 
-1. Sign out in Rustle before uninstalling, or remove the entries named `rustle` in
-   **Control Panel > Credential Manager > Windows Credentials**.
+1. Sign out in Rustle before uninstalling, or remove the entries named `rustle` in **Keychain
+   Access**.
 2. Delete the data folder. This also deletes downloaded songs and cannot be undone.
 
-```powershell
-Remove-Item -Recurse -Force "$env:APPDATA\rustle"
+```sh
+rm -rf ~/Library/Application\ Support/rustle
 ```
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Latest, in 0.1.0:
+See [CHANGELOG.md](CHANGELOG.md). Latest, in **0.1.0 (Apple Intel macOS)**:
 
-- Smooth moving and resizing for the mini player.
-- Lyrics stay put while the window is resized.
-- Windows' own zoom animation for maximize and restore.
-- Much lower CPU use during playback.
+- Native `x86_64-apple-darwin` target (macOS 11+) with `.app`, `.dmg` and portable `.zip`
+  packaging (`sh macos/build.sh`).
+- Native `WKWebView` sign-in, `VideoToolbox` hardware H.264 decoding, `UserNotifications`,
+  Dock icon switching, macOS system proxy and hotspot detection, and `rustle://` Apple Events.
+- Smooth borderless floating mini-player resizing, integrated traffic lights and `⌘` keyboard
+  shortcuts.
 
 ## Music add-ons
 
@@ -139,23 +128,30 @@ its `manifest.json` address, then **Test** and **Save**. Rustle supports HTTP ad
 searchable catalog and direct audio files. Rustle ships no add-ons and no sources; add only
 services whose music you have the right to use.
 
-## Build from source (Windows)
+## Build from source (Apple Intel macOS)
 
-Needs Rust (MSVC toolchain), the Visual Studio C++ build tools and Inno Setup 6.
+Needs Rust (`x86_64-apple-darwin` target) and Xcode Command Line Tools (`xcode-select --install`).
+Installing `nasm` (e.g. via Homebrew) builds optimized x86 assembly for the fallback software
+H.264 decoder, though hardware `VideoToolbox` decoding is used automatically when available.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File installer\build.ps1
+```sh
+rustup target add x86_64-apple-darwin
+sh macos/build.sh
 ```
 
-The installer is written to `dist\`. For a quick local build use
-`cargo build --profile quick`.
+This builds the `x86_64-apple-darwin` release binary and writes `dist/Rustle.app`,
+`dist/rustle-setup-0.1.0-macos-x86_64.dmg`, and `dist/rustle-portable-0.1.0-macos-x86_64.zip`.
+For a quick local build use:
 
-The platform code for macOS and Linux is kept, but Rustle has only been built and tested on
-Windows.
+```sh
+cargo build --profile quick --target x86_64-apple-darwin
+```
+
+Platform code for Windows and Linux is kept alongside the Apple Intel macOS implementation.
 
 ## Credits
 
-- **Rustle** by [GadgetCue](https://github.com/gadgetcue).
+- Original **Rustle** by [GadgetCue](https://github.com/gadgetcue).
 - Fonts and icons keep their own licences, listed in `assets/fonts`.
 
 ## Licence and notices

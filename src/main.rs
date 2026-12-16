@@ -8,7 +8,7 @@ mod i18n;
 mod appicon;
 mod fullscreen;
 mod hls;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod hwvideo;
 mod proxy;
 mod renderer;
@@ -36,7 +36,7 @@ mod innertube;
 mod jsc;
 mod lastfm;
 mod login;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod login_window;
 mod listenbrainz;
 mod locale;
@@ -108,7 +108,7 @@ fn main() -> eframe::Result {
     // A relaunch: let the copy that started this one finish exiting.
     update::wait_for_predecessor();
     // The sign-in window's child process (login_window.rs).
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let mut args = std::env::args_os().skip(1);
         if let (Some(flag), Some(dir)) = (args.next(), args.next())
@@ -301,7 +301,10 @@ fn main() -> eframe::Result {
             if let Ok(h) = raw_window_handle::HasWindowHandle::window_handle(cc)
                 && let raw_window_handle::RawWindowHandle::AppKit(h) = h.as_raw()
             {
-                ui::set_titlebar_view(h.ns_view.as_ptr());
+                let view = h.ns_view.as_ptr();
+                fullscreen::set_view(view);
+                ui::set_titlebar_view(view);
+                ui::set_mini_hwnd(view);
             }
             let media = media::Media::new(hwnd(cc), media_tx, media::Direct::new(audio.clone()), wake);
 

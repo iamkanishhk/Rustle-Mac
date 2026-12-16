@@ -76,7 +76,7 @@ fn editor(app: &mut App, ui: &mut Ui, form: &mut Form) -> bool {
         }
     });
     if folder {
-        note(ui, crate::tr!("server-folder-note"));
+        note(ui, if cfg!(target_os = "macos") { crate::tr!("server-folder-note-macos") } else { crate::tr!("server-folder-note") });
     } else if form.source.url.trim().starts_with("http://") {
         note(ui, crate::tr!("server-plain"));
     }
@@ -110,7 +110,7 @@ fn editor(app: &mut App, ui: &mut Ui, form: &mut Form) -> bool {
 
 fn overview(app: &mut App, ui: &mut Ui, form: &mut Option<Form>) {
     let view = crate::server::view();
-    note(ui, crate::tr!("server-intro"));
+    note(ui, if cfg!(target_os = "macos") { crate::tr!("server-intro-macos") } else { crate::tr!("server-intro") });
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         for kind in [Kind::Subsonic, Kind::WebDav, Kind::Folder] {

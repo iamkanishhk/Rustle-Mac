@@ -1,3 +1,3 @@
-This is the portable rustle. While this file is inside rustle.app (Contents/Resources),
-the app keeps its settings and caches in the "data" folder beside rustle.app, and
+This is the portable Rustle. While this file is inside Rustle.app (Contents/Resources),
+the app keeps its settings and caches in the "data" folder beside Rustle.app, and
 updates itself in place. Sign-ins are kept in your login Keychain.

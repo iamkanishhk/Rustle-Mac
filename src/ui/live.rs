@@ -16,6 +16,7 @@ pub type Sides = (i8, i8);
 pub const MOVE: Sides = (0, 0);
 
 /// How much of a moved player stays on the stage, so it can be taken hold of again.
+#[cfg(any(windows, test))]
 const KEPT: f32 = 80.0;
 
 /// `start` (left, top, right, bottom) with the dragged sides moved by `by`, between `min`
@@ -32,6 +33,7 @@ fn dragged(start: Rect, sides: Sides, by: Vec2, min: Vec2, max: Vec2) -> Rect {
 }
 
 /// `start` carried along by `by`, its top kept on `stage` and some of it left and right.
+#[cfg(any(windows, test))]
 fn carried(start: Rect, by: Vec2, stage: Rect) -> Rect {
     let r = start.translate(by);
     let kept = KEPT.min(r.width());
@@ -43,6 +45,7 @@ fn carried(start: Rect, by: Vec2, stage: Rect) -> Rect {
 
 /// The stage for a player at `card` on a screen whose usable part is `area` (`screen` is
 /// all of it). A player off that screen (a test's) gets a stage of the same size about it.
+#[cfg(any(windows, test))]
 fn stage_for(card: Rect, area: Rect, screen: Rect) -> Rect {
     let mut stage = if area.intersects(card) { area.union(card.intersect(screen)) } else { Rect::from_center_size(card.center(), area.size().max(card.size())) };
     // A window covering the screen exactly is taken for exclusive full screen (see
@@ -236,7 +239,110 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod imp {
+    use std::sync::Mutex;
+
+    use objc2::{MainThreadMarker, class, msg_send};
+    use objc2_app_kit::NSView;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+    use super::*;
+
+    #[derive(Clone, Copy)]
+    struct Drag {
+        sides: Sides,
+        from: Pos2,
+        start: NSRect,
+    }
+
+    #[derive(Default)]
+    struct State {
+        wanted: Option<(Sides, Option<Pos2>)>,
+        drag: Option<Drag>,
+        fake: Option<Vec2>,
+    }
+
+    static STATE: Mutex<State> = Mutex::new(State { wanted: None, drag: None, fake: None });
+
+    fn button_down() -> bool {
+        // SAFETY: class method on AppKit's NSEvent queried on the main thread.
+        let buttons: usize = unsafe { msg_send![class!(NSEvent), pressedMouseButtons] };
+        (buttons & 1) != 0
+    }
+
+    fn mouse_location() -> Pos2 {
+        // SAFETY: class method returning screen-space points (bottom-left origin).
+        let pt: NSPoint = unsafe { msg_send![class!(NSEvent), mouseLocation] };
+        pos2(pt.x as f32, pt.y as f32)
+    }
+
+    pub fn region() -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+
+    pub fn card() -> Option<Rect> {
+        None
+    }
+
+    pub fn begin(sides: Sides, at: Option<Pos2>) {
+        STATE.lock().unwrap().wanted = Some((sides, at));
+    }
+
+    pub fn active() -> bool {
+        STATE.lock().unwrap().drag.is_some()
+    }
+
+    pub fn fake(by: Option<Vec2>) {
+        STATE.lock().unwrap().fake = by;
+    }
+
+    /// Resize the borderless floating player directly via its NSWindow frame so
+    /// edge and corner grips work smoothly on macOS (winit leaves `drag_resize_window`
+    /// unsupported on macOS).
+    pub fn step(ns_view: *mut std::ffi::c_void, _enter: bool, stay: bool, min: Vec2, max: Vec2, _radius: i32) -> Option<Rect> {
+        let (wanted, mut drag, fake) = {
+            let mut s = STATE.lock().unwrap();
+            (s.wanted.take(), s.drag, s.fake)
+        };
+        if !stay || ns_view.is_null() || MainThreadMarker::new().is_none() {
+            STATE.lock().unwrap().drag = None;
+            return None;
+        }
+        // SAFETY: main window's NSView kept alive by the event loop on the main thread.
+        let view = unsafe { &*(ns_view as *const NSView) };
+        let Some(window) = view.window() else {
+            STATE.lock().unwrap().drag = None;
+            return None;
+        };
+        if drag.is_none()
+            && let Some((sides, _)) = wanted.filter(|(sides, _)| *sides != MOVE && (fake.is_some() || button_down()))
+        {
+            drag = Some(Drag { sides, from: mouse_location(), start: window.frame() });
+        }
+        if let Some(d) = drag {
+            if fake.is_some() || button_down() {
+                let scale = window.backingScaleFactor().max(1.0) as f32;
+                let now = mouse_location();
+                let by = fake.unwrap_or_else(|| vec2(now.x - d.from.x, d.from.y - now.y));
+                let s = d.start;
+                let start = Rect::from_min_max(pos2(s.origin.x as f32, -(s.origin.y + s.size.height) as f32), pos2((s.origin.x + s.size.width) as f32, -s.origin.y as f32));
+                let next = dragged(start, d.sides, by, min / scale, max / scale);
+                let frame = NSRect::new(
+                    NSPoint::new(f64::from(next.left().round()), f64::from(-next.bottom().round())),
+                    NSSize::new(f64::from(next.width().round()), f64::from(next.height().round())),
+                );
+                window.setFrame_display(frame, true);
+            } else {
+                drag = None;
+            }
+        }
+        STATE.lock().unwrap().drag = drag;
+        None
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
 

@@ -567,9 +567,14 @@ impl Mini {
     fn set_round(&mut self, ctx: &egui::Context, on: bool) {
         let ppp = ctx.pixels_per_point();
         let r = if on { ((floating::RADIUS + 1.0) * ppp).round() as i32 } else { 0 };
-        if ROUND.swap(r, std::sync::atomic::Ordering::Relaxed) != r {
+        let prev = ROUND.swap(r, std::sync::atomic::Ordering::Relaxed);
+        if prev != r {
             let size = ctx.content_rect().size() * ppp;
             clip(size.x.round() as i32, size.y.round() as i32);
+            #[cfg(target_os = "macos")]
+            if (prev > 0) != (r > 0) {
+                ctx.send_viewport_cmd(ViewportCommand::Decorations(r == 0));
+            }
         }
     }
 
@@ -585,9 +590,9 @@ impl Mini {
         let radius = ROUND.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(r) = super::live::step(hwnd, enter, stay, floating::MIN * ppp, floating::MAX * ppp, radius) {
             raw.screen_rect = Some(egui::Rect::from_min_max((r.min.to_vec2() / ppp).to_pos2(), (r.max.to_vec2() / ppp).to_pos2()));
-            if super::live::active() {
-                ctx.request_repaint();
-            }
+        }
+        if super::live::active() {
+            ctx.request_repaint();
         }
     }
     /// This mini player's last place.
@@ -1048,7 +1053,8 @@ pub fn video_pip(app: &mut App, ui: &mut Ui, now: f64) {
     if titlebar::custom() && corner(ui, icon::X, "close", crate::tr!("ui-close")) {
         close_window(app, &ctx);
     }
-    if corner(ui, icon::MAXIMIZE_2, "full", &crate::tr!("player-with-shortcut", action = crate::tr!("player-full-window"), key = "Ctrl+M")) {
+    let full_key = if cfg!(target_os = "macos") { "⌘M" } else { "Ctrl+M" };
+    if corner(ui, icon::MAXIMIZE_2, "full", &crate::tr!("player-with-shortcut", action = crate::tr!("player-full-window"), key = full_key)) {
         app.actions.push(Action::Mini(false));
     }
     let pinned = app.mini.pinned;

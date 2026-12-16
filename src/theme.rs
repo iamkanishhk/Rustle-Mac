@@ -625,7 +625,42 @@ fn variant_number(a: &dyn dbus::arg::RefArg) -> Option<u64> {
     a.as_u64().or_else(|| a.as_iter()?.next().and_then(variant_number))
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn system_light() -> Option<bool> {
+    use std::time::{Duration, Instant};
+    static MODE: std::sync::Mutex<Option<(Instant, Option<bool>)>> = std::sync::Mutex::new(None);
+    let mut cached = MODE.lock().unwrap();
+    match *cached {
+        Some((at, m)) if at.elapsed() < Duration::from_secs(2) => m,
+        _ => {
+            let m = read_system_light();
+            *cached = Some((Instant::now(), m));
+            m
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn read_system_light() -> Option<bool> {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{MainThreadMarker, class, msg_send};
+    use objc2_foundation::{NSString, NSUserDefaults};
+
+    if let Some(_mtm) = MainThreadMarker::new() {
+        let app: Retained<AnyObject> = unsafe { msg_send![class!(NSApplication), sharedApplication] };
+        let appearance: Option<Retained<AnyObject>> = unsafe { msg_send![&app, effectiveAppearance] };
+        if let Some(app_eff) = appearance {
+            let name: Retained<NSString> = unsafe { msg_send![&app_eff, name] };
+            return Some(!name.to_string().contains("Dark"));
+        }
+    }
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let style = defaults.stringForKey(&NSString::from_str("AppleInterfaceStyle")).map(|s| s.to_string());
+    Some(!matches!(style.as_deref(), Some("Dark")))
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn system_light() -> Option<bool> {
     None
 }
@@ -715,7 +750,29 @@ fn read_system_accent() -> Option<[Color32; 2]> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn read_system_accent() -> Option<[Color32; 2]> {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send, sel};
+
+    let responds: bool = unsafe { msg_send![class!(NSColor), respondsToSelector: sel!(controlAccentColor)] };
+    if !responds {
+        return None;
+    }
+    let accent: Retained<AnyObject> = unsafe { msg_send![class!(NSColor), controlAccentColor] };
+    let srgb_space: Retained<AnyObject> = unsafe { msg_send![class!(NSColorSpace), sRGBColorSpace] };
+    let srgb: Option<Retained<AnyObject>> = unsafe { msg_send![&accent, colorUsingColorSpace: &*srgb_space] };
+    let srgb = srgb?;
+    let r: f64 = unsafe { msg_send![&srgb, redComponent] };
+    let g: f64 = unsafe { msg_send![&srgb, greenComponent] };
+    let b: f64 = unsafe { msg_send![&srgb, blueComponent] };
+    let to_u8 = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let c = Color32::from_rgb(to_u8(r), to_u8(g), to_u8(b));
+    Some([c, c])
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn read_system_accent() -> Option<[Color32; 2]> {
     None
 }

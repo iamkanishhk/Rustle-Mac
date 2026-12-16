@@ -879,9 +879,10 @@ fn open_dmg(dmg: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
     std::fs::create_dir_all(&mnt)?;
     let attached = std::process::Command::new("hdiutil").args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint"]).arg(&mnt).arg(dmg).status()?;
     anyhow::ensure!(attached.success(), "couldn't open {}", dmg.display());
-    let copied = std::process::Command::new("ditto").arg(mnt.join("rustle.app")).arg(dir.join("rustle.app")).status();
+    let src = [mnt.join("Rustle.app"), mnt.join("rustle.app")].into_iter().find(|p| p.exists()).unwrap_or_else(|| mnt.join("Rustle.app"));
+    let copied = std::process::Command::new("ditto").arg(src).arg(dir.join("Rustle.app")).status();
     let _ = std::process::Command::new("hdiutil").args(["detach", "-quiet"]).arg(&mnt).status();
-    let exe = dir.join("rustle.app/Contents/MacOS/rustle");
+    let exe = dir.join("Rustle.app/Contents/MacOS/rustle");
     anyhow::ensure!(copied.is_ok_and(|s| s.success()) && exe.exists(), "couldn't copy the app out of {}", dmg.display());
     Ok(exe)
 }
@@ -912,7 +913,7 @@ fn unzip_exe(zip: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
     #[cfg(not(windows))]
     let exe = std::fs::read_dir(dir)?
         .flatten()
-        .flat_map(|e| [e.path().join("rustle"), e.path().join("rustle.app/Contents/MacOS/rustle")])
+        .flat_map(|e| [e.path().join("rustle"), e.path().join("Rustle.app/Contents/MacOS/rustle"), e.path().join("rustle.app/Contents/MacOS/rustle")])
         .find(|p| p.is_file())
         .unwrap_or_else(|| dir.join("rustle"));
     anyhow::ensure!(status.success() && exe.exists(), "couldn't unpack {}", zip.display());

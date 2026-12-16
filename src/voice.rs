@@ -7,7 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::Receiver;
 
+/// Voice search uses Windows' built-in speech recognizer.
+pub const SUPPORTED: bool = cfg!(windows);
+
 /// Why nothing came of it.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Failure {
     /// "Online speech recognition" is off in Windows' privacy settings.
@@ -51,6 +55,7 @@ pub fn listen(wake: impl FnOnce() + Send + 'static) -> Listening {
 }
 
 /// What was said, as a search: no full stop or spaces around it.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn tidy(said: &str) -> String {
     said.trim().trim_end_matches(['.', '?', '!', '。']).trim().to_owned()
 }

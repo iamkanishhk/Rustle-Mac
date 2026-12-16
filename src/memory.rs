@@ -12,6 +12,16 @@ pub fn release() {
             log::debug!("releasing memory: {e}");
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+        }
+        // SAFETY: passing NULL relieves pressure across all malloc zones in this process.
+        unsafe {
+            malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+        }
+    }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: takes no pointers; glibc locks each heap while it trims it.
     unsafe {

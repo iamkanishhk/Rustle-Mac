@@ -13,7 +13,7 @@ static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// A plain later launch asked for the window (see `forward_show`).
 static SHOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// What a plain later launch sends instead of a code.
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
 const SHOW_MSG: &str = "show";
 /// Older versions' updater relaunches with this: the old copy may still be exiting, so
 /// don't hand over to it. (Relaunches now wait for it to exit: see `update::wait_for_predecessor`.)
@@ -99,7 +99,7 @@ fn pipe_name() -> String {
 }
 
 /// Empty, or `-HASH` of a dev profile's `YTM_DATA_DIR`.
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn profile_suffix() -> String {
     match std::env::var_os("YTM_DATA_DIR") {
         Some(dir) => {
@@ -112,13 +112,14 @@ fn profile_suffix() -> String {
     }
 }
 
-/// Where the Linux socket lives: `$XDG_RUNTIME_DIR`, else a directory of our own in the
-/// temp dir. Empty or relative counts as unset: either would put the socket in the
-/// working directory. (`has_root` is the same as absolute on Linux, and testable on Windows.)
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+/// Where the Unix socket lives: `$XDG_RUNTIME_DIR`, else a directory of our own in the
+/// temp dir (on macOS `/tmp` directly so `sun_path` stays well under the 104-byte limit).
+/// Empty or relative counts as unset: either would put the socket in the working directory.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn runtime_dir(xdg: Option<std::ffi::OsString>, tmp: &std::path::Path, uid: u32) -> std::path::PathBuf {
     match xdg.map(std::path::PathBuf::from) {
         Some(dir) if dir.has_root() => dir,
+        _ if cfg!(target_os = "macos") => std::path::Path::new("/tmp").join(format!("rustle-{uid}")),
         _ => tmp.join(format!("rustle-{uid}")),
     }
 }
@@ -126,22 +127,103 @@ fn runtime_dir(xdg: Option<std::ffi::OsString>, tmp: &std::path::Path, uid: u32)
 #[cfg(windows)]
 pub use win::{forward_to_running, listen, register_protocol};
 
-#[cfg(target_os = "linux")]
-pub use unix::{forward_to_running, listen};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn listen(wake: impl Fn() + Send + Sync + Clone + 'static) {
+    #[cfg(target_os = "macos")]
+    mac::install(wake.clone());
+    unix::listen(wake);
+}
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use unix::forward_to_running;
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn forward_to_running(_code: &str) -> bool {
     false
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn listen(_wake: impl Fn() + Send + 'static) {}
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+pub fn listen(_wake: impl Fn() + Send + Sync + Clone + 'static) {}
 
 #[cfg(not(windows))]
 pub fn register_protocol() {}
 
-/// The Linux version of the pipe: a Unix socket in a directory only this user can use.
-#[cfg(target_os = "linux")]
+/// macOS: receive `rustle://jam/CODE` URLs (`kAEGetURL`) and Dock icon clicks
+/// (`kAEReopenApplication`) via CoreServices Apple Events.
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    static WAKE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+    const K_INTERNET_EVENT_CLASS: u32 = u32::from_be_bytes(*b"GURL");
+    const K_AE_GET_URL: u32 = u32::from_be_bytes(*b"GURL");
+    const K_CORE_EVENT_CLASS: u32 = u32::from_be_bytes(*b"aevt");
+    const K_AE_REOPEN_APP: u32 = u32::from_be_bytes(*b"rapp");
+    const KEY_DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
+    const TYPE_UTF8_TEXT: u32 = u32::from_be_bytes(*b"utf8");
+
+    #[repr(C)]
+    struct AEDesc {
+        descriptor_type: u32,
+        data_handle: *mut c_void,
+    }
+
+    type Handler = unsafe extern "C" fn(*const AEDesc, *mut AEDesc, *mut c_void) -> i32;
+
+    #[link(name = "CoreServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AEInstallEventHandler(class: u32, id: u32, handler: Handler, refcon: *mut c_void, is_sys: bool) -> i32;
+        fn AEGetParamPtr(event: *const AEDesc, keyword: u32, desired: u32, actual: *mut u32, ptr: *mut c_void, max_size: isize, actual_size: *mut isize) -> i32;
+    }
+
+    unsafe extern "C" fn on_url(event: *const AEDesc, _reply: *mut AEDesc, _refcon: *mut c_void) -> i32 {
+        let mut buf = [0u8; 1024];
+        let mut actual_type = 0u32;
+        let mut actual_size = 0isize;
+        let err = unsafe {
+            AEGetParamPtr(event, KEY_DIRECT_OBJECT, TYPE_UTF8_TEXT, &mut actual_type, buf.as_mut_ptr().cast(), buf.len() as isize, &mut actual_size)
+        };
+        if err == 0 && actual_size > 0 {
+            let n = (actual_size as usize).min(buf.len());
+            if let Ok(url) = std::str::from_utf8(&buf[..n]) {
+                if url.trim().eq_ignore_ascii_case("rustle://show") {
+                    super::SHOW.store(true, std::sync::atomic::Ordering::Relaxed);
+                    if let Some(wake) = WAKE.get() {
+                        wake();
+                    }
+                } else if let Some(code) = super::parse(url) {
+                    log::info!("jam link received from macOS: {code}");
+                    super::push(code);
+                    if let Some(wake) = WAKE.get() {
+                        wake();
+                    }
+                }
+            }
+        }
+        0
+    }
+
+    unsafe extern "C" fn on_reopen(_event: *const AEDesc, _reply: *mut AEDesc, _refcon: *mut c_void) -> i32 {
+        super::SHOW.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(wake) = WAKE.get() {
+            wake();
+        }
+        0
+    }
+
+    pub fn install(wake: impl Fn() + Send + Sync + 'static) {
+        let _ = WAKE.set(Box::new(wake));
+        unsafe {
+            let _ = AEInstallEventHandler(K_INTERNET_EVENT_CLASS, K_AE_GET_URL, on_url, std::ptr::null_mut(), false);
+            let _ = AEInstallEventHandler(K_CORE_EVENT_CLASS, K_AE_REOPEN_APP, on_reopen, std::ptr::null_mut(), false);
+        }
+    }
+}
+
+/// The Unix version of the pipe: a Unix socket in a directory only this user can use.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix {
     use std::io::{BufRead, Read, Write};
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
