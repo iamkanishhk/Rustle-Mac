@@ -5,6 +5,9 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
 
-# Target macOS 11.0+ on Apple Intel (x86_64).
+# Target macOS 11.0+ on Apple Intel (x86_64) and Apple Silicon (aarch64).
 [target.x86_64-apple-darwin]
+rustflags = ["-C", "link-arg=-mmacosx-version-min=11.0"]
+
+[target.aarch64-apple-darwin]
 rustflags = ["-C", "link-arg=-mmacosx-version-min=11.0"]

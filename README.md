@@ -1,6 +1,6 @@
 # Rustle
 
-A fast, native music player for YouTube Music on Apple Intel macOS (`x86_64-apple-darwin`), written in Rust, with a macOS
+A fast, native music player for YouTube Music on macOS (Apple Silicon & Apple Intel), written in Rust, with a macOS
 Music style interface. No Electron, no Chromium and no web view: egui draws the interface
 and rodio plays the audio.
 
@@ -69,12 +69,13 @@ difference was small.
 
 ## Installation
 
-**Requirements:** Apple Intel Mac (`x86_64`) running macOS 11 Big Sur or later. No extra
+**Requirements:** Mac running macOS 11 Big Sur or later (Apple Silicon `arm64` or Apple Intel `x86_64`). No extra
 runtime is needed.
 
-1. Open [Releases](https://github.com/iamkanishhk/Rustle-Mac/releases) and download
-   `rustle-setup-0.1.0-macos-x86_64.dmg` (or `rustle-portable-0.1.0-macos-x86_64.zip` for a
-   portable bundle).
+1. Open [Releases](https://github.com/iamkanishhk/Rustle-Mac/releases) and download the disk image for your Mac:
+   - **Apple Silicon (M1 / M2 / M3 / M4):** `rustle-setup-0.1.0-macos-aarch64.dmg` (or `rustle-portable-0.1.0-macos-aarch64.zip`)
+   - **Apple Intel:** `rustle-setup-0.1.0-macos-x86_64.dmg` (or `rustle-portable-0.1.0-macos-x86_64.zip`)
+   - **Universal (both):** `rustle-setup-0.1.0-macos-universal.dmg` (when published)
 2. Open the disk image and drag **Rustle.app** into **Applications**.
 3. The app is signed ad hoc (no Apple Developer ID), so on first launch right-click
    **Rustle.app** and choose **Open**, or run:
@@ -112,10 +113,11 @@ rm -rf ~/Library/Application\ Support/rustle
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Latest, in **0.1.0 (Apple Intel macOS)**:
+See [CHANGELOG.md](CHANGELOG.md). Latest, in **0.1.0 (macOS — Apple Silicon & Intel)**:
 
-- Native `x86_64-apple-darwin` target (macOS 11+) with `.app`, `.dmg` and portable `.zip`
-  packaging (`sh macos/build.sh`).
+- Native `aarch64-apple-darwin` (Apple Silicon) and `x86_64-apple-darwin` (Apple Intel)
+  builds for macOS 11+, with `.app`, `.dmg`, portable `.zip`, and Universal binary packaging
+  (`sh macos/build.sh [aarch64|x86_64|universal|all]`).
 - Native `WKWebView` sign-in, `VideoToolbox` hardware H.264 decoding, `UserNotifications`,
   Dock icon switching, macOS system proxy and hotspot detection, and `rustle://` Apple Events.
 - Smooth borderless floating mini-player resizing, integrated traffic lights and `⌘` keyboard
@@ -128,31 +130,37 @@ its `manifest.json` address, then **Test** and **Save**. Rustle supports HTTP ad
 searchable catalog and direct audio files. Rustle ships no add-ons and no sources; add only
 services whose music you have the right to use.
 
-## Build from source (Apple Intel macOS)
+## Build from source (macOS)
 
-Needs Rust (`x86_64-apple-darwin` target) and Xcode Command Line Tools (`xcode-select --install`).
-Installing `nasm` (e.g. via Homebrew) builds optimized x86 assembly for the fallback software
-H.264 decoder, though hardware `VideoToolbox` decoding is used automatically when available.
+Needs Rust (`aarch64-apple-darwin` and/or `x86_64-apple-darwin` targets) and Xcode Command Line Tools (`xcode-select --install`).
+For Intel builds, installing `nasm` (e.g. via Homebrew) builds optimized x86 assembly for the fallback software
+H.264 decoder, though hardware `VideoToolbox` decoding is used automatically on both Apple Silicon and Intel Macs.
 
 ```sh
-rustup target add x86_64-apple-darwin
+# Build for the current Mac's architecture:
 sh macos/build.sh
+
+# Or pick a specific target (aarch64, x86_64, universal, or all):
+sh macos/build.sh aarch64
+sh macos/build.sh x86_64
+sh macos/build.sh universal
 ```
 
-This builds the `x86_64-apple-darwin` release binary and writes `dist/Rustle.app`,
-`dist/rustle-setup-0.1.0-macos-x86_64.dmg`, and `dist/rustle-portable-0.1.0-macos-x86_64.zip`.
+This writes `dist/Rustle.app`, `dist/rustle-setup-0.1.0-macos-<arch>.dmg`, and
+`dist/rustle-portable-0.1.0-macos-<arch>.zip`.
 For a quick local build use:
 
 ```sh
-cargo build --profile quick --target x86_64-apple-darwin
+cargo build --profile quick --target aarch64-apple-darwin   # Apple Silicon
+cargo build --profile quick --target x86_64-apple-darwin    # Apple Intel
 ```
 
-Platform code for Windows and Linux is kept alongside the Apple Intel macOS implementation.
+Platform code for Windows and Linux is kept alongside the macOS implementation.
 
 ## Credits
 
 - Original **Rustle** by [GadgetCue](https://github.com/gadgetcue).
-- Built for Mac (`x86_64-apple-darwin`) by [Kanishk](https://github.com/iamkanishhk).
+- Built for Mac (Apple Silicon & Apple Intel) by [Kanishk](https://github.com/iamkanishhk).
 - Fonts and icons keep their own licences, listed in `assets/fonts`.
 
 ## Licence and notices
