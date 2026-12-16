@@ -4,7 +4,7 @@ A fast, native music player for YouTube Music on Apple Intel macOS (`x86_64-appl
 Music style interface. No Electron, no Chromium and no web view: egui draws the interface
 and rodio plays the audio.
 
-**Based on [Rustle](https://github.com/gadgetcue/Rustle) by [GadgetCue](https://github.com/gadgetcue).**
+**Based on [Rustle](https://github.com/gadgetcue/Rustle) by [GadgetCue](https://github.com/gadgetcue) • Built for Mac by [Kanishk](https://github.com/iamkanishhk).**
 
 ![Listen Now](docs/mockups/home.png)
 
@@ -152,6 +152,7 @@ Platform code for Windows and Linux is kept alongside the Apple Intel macOS impl
 ## Credits
 
 - Original **Rustle** by [GadgetCue](https://github.com/gadgetcue).
+- Built for Mac (`x86_64-apple-darwin`) by [Kanishk](https://github.com/iamkanishhk).
 - Fonts and icons keep their own licences, listed in `assets/fonts`.
 
 ## Licence and notices

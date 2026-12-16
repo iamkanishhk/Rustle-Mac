@@ -286,6 +286,10 @@ settings-app-icon = App icon
 settings-preview = Preview
 settings-preview-desc = How it looks on the taskbar and in the tray.
 settings-preview-desc-macos = How it looks in the Dock.
+settings-app-name = App name
+settings-app-name-desc = The name shown on the window, media controls and menu bar.
+settings-app-name-custom = Custom
+settings-app-name-hint = Enter an app name
 settings-app-icon-named = App icon: { $name }
 
 ## Connections
@@ -468,6 +472,8 @@ settings-whats-new-in = What's new in { $version }
 ## About
 
 settings-about-tagline = A fast, native YouTube Music client.
+settings-credits = Credits
+settings-about-credits = Original Rustle by GadgetCue • Built for Mac by Kanishk
 settings-about-lyrics-sources = Unison, LRCLib and YouTube Music
 settings-background = Background
 settings-about-background-credit = A port of Kawarp, MIT © Better Lyrics

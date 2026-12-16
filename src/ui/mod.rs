@@ -1113,7 +1113,7 @@ impl App {
             last_trim: 0.0,
             app_icon,
             tray: None,
-            window_title: "Rustle".to_owned(),
+            window_title: crate::appname::current(),
             song_notifications: get("song_notifications").is_some_and(|v| v == "1"),
             notifier: None,
             notified: None,

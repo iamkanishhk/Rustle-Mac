@@ -49,6 +49,8 @@
 	<string>Voice search uses your microphone to search for music by voice.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Voice search uses macOS speech recognition to turn your spoken query into a search.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Built for Mac by Kanishk • Based on Rustle by GadgetCue (GPL-3.0)</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>

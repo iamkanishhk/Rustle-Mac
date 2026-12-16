@@ -3963,7 +3963,60 @@ fn settings_app_icon(app: &mut App, ui: &mut Ui) {
         setting_row(ui, tr!("settings-preview"), Some(preview_desc), |ui| {
             icon_preview(ui, crate::appicon::get(app.app_icon));
         });
+        divider(ui);
+        app_name_rows(app, ui);
     });
+}
+
+fn app_name_rows(app: &mut App, ui: &mut Ui) {
+    let active = crate::appname::current();
+    let mode_id = egui::Id::unique("app-name-custom-mode");
+    let draft_id = egui::Id::unique("app-name-draft");
+    let is_preset = crate::appname::PRESETS.contains(&active.as_str());
+    let custom_open = ui.ctx().data(|d| d.get_temp::<bool>(mode_id)).unwrap_or(!is_preset);
+    let shown = if custom_open { tr!("settings-app-name-custom") } else { active.as_str() };
+    setting_row(ui, tr!("settings-app-name"), Some(tr!("settings-app-name-desc")), |ui| {
+        let btn = dropdown_button(ui, shown, 160.0, tr!("settings-app-name"));
+        widgets::menu_popup(&btn).show(|ui| {
+            widgets::menu_body(ui, 160.0);
+            for &preset in crate::appname::PRESETS {
+                if option_row(ui, preset, !custom_open && active == preset).clicked() {
+                    ui.ctx().data_mut(|d| d.insert_temp(mode_id, false));
+                    app.set_app_name(ui.ctx(), preset);
+                    ui.close();
+                }
+            }
+            if option_row(ui, tr!("settings-app-name-custom"), custom_open).clicked() {
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(mode_id, true);
+                    if d.get_temp::<String>(draft_id).is_none_or(|s| s.is_empty()) {
+                        d.insert_temp(draft_id, active.clone());
+                    }
+                });
+                ui.close();
+            }
+        });
+    });
+    if custom_open {
+        let mut draft: String = ui.ctx().data(|d| d.get_temp::<String>(draft_id)).unwrap_or_else(|| active.clone());
+        let trimmed = draft.trim().to_owned();
+        let ready = !trimmed.is_empty() && trimmed != active;
+        let resp = super::text_field(ui, tr!("settings-app-name"), &mut draft, false, tr!("settings-app-name-hint"));
+        let mut save = !trimmed.is_empty() && resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            save |= pill(ui, tr!("settings-save"), None, ready).clicked() && !trimmed.is_empty();
+        });
+        ui.add_space(4.0);
+        if save {
+            app.set_app_name(ui.ctx(), &trimmed);
+            draft = trimmed.clone();
+            if crate::appname::PRESETS.contains(&trimmed.as_str()) {
+                ui.ctx().data_mut(|d| d.insert_temp(mode_id, false));
+            }
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(draft_id, draft));
+    }
 }
 
 /// Settings › Connections, above Discord's sections (`presence::settings`).
@@ -4258,6 +4311,7 @@ fn settings_about(ui: &mut Ui) {
     settings_section(ui, tr!("settings-about"), None, None, |ui| {
         setting_row(ui, &format!("Rustle {}", crate::update::build_version()), Some(tr!("settings-about-tagline")), |_| {});
         for (title, desc) in [
+            (tr!("settings-credits"), tr!("settings-about-credits")),
             (tr!("settings-lyrics"), tr!("settings-about-lyrics-sources")),
             (tr!("settings-background"), tr!("settings-about-background-credit")),
             (tr!("settings-fonts-and-icons"), tr!("settings-about-fonts-credit")),
@@ -4273,7 +4327,7 @@ fn settings_sign_off(app: &mut App, ui: &mut Ui) {
     ui.add_space(40.0);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), Sense::hover());
     icon_at(ui, crate::appicon::get(app.app_icon), Rect::from_center_size(pos2(rect.center().x, rect.top() + 22.0), vec2(44.0, 44.0)));
-    ui.painter().text(pos2(rect.center().x, rect.top() + 58.0), Align2::CENTER_CENTER, "Rustle", theme::bold(17.0), theme::text());
+    ui.painter().text(pos2(rect.center().x, rect.top() + 58.0), Align2::CENTER_CENTER, crate::appname::current(), theme::bold(17.0), theme::text());
 }
 
 /// Settings › Network: the stream fallback, proxy, and connection test.

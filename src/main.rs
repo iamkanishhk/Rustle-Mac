@@ -6,6 +6,7 @@
 #[macro_use]
 mod i18n;
 mod appicon;
+mod appname;
 mod fullscreen;
 mod hls;
 #[cfg(any(windows, target_os = "macos"))]
@@ -145,8 +146,9 @@ fn main() -> eframe::Result {
     // taskbar, so automated test runs don't pop up over whatever the user is doing.
     let background = std::env::var_os("YTM_BACKGROUND").is_some();
     ui::init_titlebar(&data_dir());
+    appname::init(&data_dir());
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Rustle")
+        .with_title(appname::current())
         .with_app_id("rustle")
         .with_inner_size(DEFAULT_SIZE)
         .with_min_inner_size(MIN_SIZE)
@@ -305,6 +307,8 @@ fn main() -> eframe::Result {
                 fullscreen::set_view(view);
                 ui::set_titlebar_view(view);
                 ui::set_mini_hwnd(view);
+                appicon::set_window_icon(appicon::get(appicon::load(backend.data_dir())));
+                appname::apply(&appname::current());
             }
             let media = media::Media::new(hwnd(cc), media_tx, media::Direct::new(audio.clone()), wake);
 

@@ -177,7 +177,7 @@ fn draw(ui: &mut Ui, rect: Rect, card: &Card, accent: Color32) {
     let bottom_y = rect.bottom() - pad;
     ui.painter().galley(pos2(rect.left() + pad, bottom_y - artist.size().y), artist.clone(), dim);
     ui.painter().galley(pos2(rect.left() + pad, bottom_y - artist.size().y - 4.0 - title.size().y), title, ink);
-    ui.painter().text(pos2(rect.right() - pad, rect.top() + 18.0), Align2::RIGHT_TOP, "Rustle", theme::semibold(12.0), dim);
+    ui.painter().text(pos2(rect.right() - pad, rect.top() + 18.0), Align2::RIGHT_TOP, crate::appname::current(), theme::semibold(12.0), dim);
 }
 
 /// Saves the card to Pictures, from a screenshot of the window cut down to it.

@@ -111,17 +111,23 @@ mod mac {
 
     use super::Variant;
 
-    pub fn set(v: &Variant) {
-        let Some(_mtm) = MainThreadMarker::new() else { return };
+    pub fn ns_image(v: &Variant) -> Option<Retained<AnyObject>> {
         let png = v.png(256);
         if png.is_empty() {
-            return;
+            return None;
         }
         unsafe {
             let data: Retained<AnyObject> = msg_send![class!(NSData), dataWithBytes: png.as_ptr().cast::<std::ffi::c_void>(), length: png.len()];
             let alloc: Allocated<AnyObject> = msg_send![class!(NSImage), alloc];
-            let image: Option<Retained<AnyObject>> = msg_send![alloc, initWithData: &*data];
-            if let Some(image) = image {
+            msg_send![alloc, initWithData: &*data]
+        }
+    }
+
+    pub fn set(v: &Variant) {
+        let Some(_mtm) = MainThreadMarker::new() else { return };
+        if let Some(image) = ns_image(v) {
+            // SAFETY: updates the Dock tile image for the running NSApplication on main thread.
+            unsafe {
                 let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
                 let _: () = msg_send![&app, setApplicationIconImage: &*image];
             }
@@ -475,7 +481,47 @@ mod shortcuts {
     pub use super::desktop::sync;
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+mod shortcuts {
+    use std::path::{Path, PathBuf};
+
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_foundation::NSString;
+
+    fn bundle_path() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        let app = exe.parent()?.parent()?.parent()?;
+        (app.extension().and_then(|e| e.to_str()) == Some("app")).then(|| app.to_path_buf())
+    }
+
+    /// Persist the chosen variant onto `Rustle.app` itself via NSWorkspace so Finder
+    /// and Dock keep showing the selected icon even after the app quits.
+    pub fn sync(v: &super::Variant, _: &Path) -> anyhow::Result<usize> {
+        let Some(bundle) = bundle_path() else { return Ok(0) };
+        let path = NSString::from_str(&bundle.to_string_lossy());
+        // SAFETY: NSWorkspace setIcon:forFile:options: accepts an optional NSImage and path.
+        let changed: bool = unsafe {
+            let ws: Retained<AnyObject> = msg_send![class!(NSWorkspace), sharedWorkspace];
+            let ok: bool = if v.id == super::CLASSIC {
+                let none: Option<&AnyObject> = None;
+                msg_send![&ws, setIcon: none, forFile: &*path, options: 0usize]
+            } else if let Some(image) = super::mac::ns_image(v) {
+                msg_send![&ws, setIcon: &*image, forFile: &*path, options: 0usize]
+            } else {
+                false
+            };
+            if ok {
+                let _: () = msg_send![&ws, noteFileSystemChanged: &*path];
+            }
+            ok
+        };
+        Ok(usize::from(changed))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod shortcuts {
     pub fn sync(_: &super::Variant, _: &std::path::Path) -> anyhow::Result<usize> {
         Ok(0)

@@ -17,7 +17,7 @@ impl App {
         let want = if self.mini.active() && super::mini::video_active() {
             crate::tr!("player-pip").to_owned()
         } else {
-            window_title(self.current().map(|t| (t.title.as_str(), t.artist_line())))
+            window_title(self.current().map(|t| (t.title.as_str(), t.artist_line())), &crate::appname::current())
         };
         if want != self.window_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(want.clone()));
@@ -260,6 +260,13 @@ impl App {
         log::info!("app icon: {id}");
     }
 
+    pub(crate) fn set_app_name(&mut self, ctx: &egui::Context, name: &str) {
+        let saved = crate::appname::save(self.backend.data_dir(), name);
+        self.sync_title(ctx);
+        self.tray = None;
+        log::info!("app name: {saved}");
+    }
+
     /// Automatic update checks: shortly after launch, then every six hours.
     pub(super) fn tick_updates(&mut self, ctx: &egui::Context, now: f64) {
         use crate::update::{State, Updater};
@@ -455,11 +462,11 @@ impl App {
 }
 
 /// "Title – Artist" for a song, the app's name without one.
-fn window_title(song: Option<(&str, String)>) -> String {
+fn window_title(song: Option<(&str, String)>, app_name: &str) -> String {
     match song {
         Some((title, artist)) if !artist.is_empty() => format!("{title} – {artist}"),
         Some((title, _)) if !title.is_empty() => title.to_owned(),
-        _ => "Rustle".to_owned(),
+        _ => app_name.to_owned(),
     }
 }
 
@@ -496,10 +503,10 @@ mod tests {
 
     #[test]
     fn window_title_is_the_song() {
-        assert_eq!(window_title(Some(("Get Lucky", "Daft Punk".to_owned()))), "Get Lucky – Daft Punk");
-        assert_eq!(window_title(Some(("Get Lucky", String::new()))), "Get Lucky");
-        assert_eq!(window_title(Some(("", String::new()))), "Rustle");
-        assert_eq!(window_title(None), "Rustle");
+        assert_eq!(window_title(Some(("Get Lucky", "Daft Punk".to_owned())), "Rustle"), "Get Lucky – Daft Punk");
+        assert_eq!(window_title(Some(("Get Lucky", String::new())), "Rustle"), "Get Lucky");
+        assert_eq!(window_title(Some(("", String::new())), "Rustle"), "Rustle");
+        assert_eq!(window_title(None, "Apple Music"), "Apple Music");
     }
 
     #[test]
